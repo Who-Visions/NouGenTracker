@@ -1,0 +1,169 @@
+{
+  "counter": "cfae0dd41682",
+  "date": "2026-11-30",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 86864,
+    "cache_read": 22420164,
+    "input_tokens": 41061,
+    "output_tokens": 16353,
+    "reasoning": 61
+  },
+  "generated_at": "2026-11-30T00:28:16-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 54,
+  "machine": "phoebus",
+  "models": {
+    "claude-fable-5-2": {
+      "cache_creation": 40460,
+      "cache_read": 2780350,
+      "input_tokens": 28,
+      "output_tokens": 5635,
+      "reasoning": 0
+    },
+    "claude-opus-5-5": {
+      "cache_creation": 27926,
+      "cache_read": 14421773,
+      "input_tokens": 48,
+      "output_tokens": 3483,
+      "reasoning": 0
+    },
+    "claude-sonnet-5-5": {
+      "cache_creation": 18478,
+      "cache_read": 5021689,
+      "input_tokens": 18,
+      "output_tokens": 5848,
+      "reasoning": 0
+    },
+    "gpt-6-astra": {
+      "cache_creation": 0,
+      "cache_read": 196352,
+      "input_tokens": 40967,
+      "output_tokens": 1387,
+      "reasoning": 61
+    }
+  },
+  "partial": true,
+  "provider_stats": {
+    "Claude Code": {
+      "cache_hit_ratio": 0.9961,
+      "cache_write_tokens": 86864,
+      "distinct_sessions": 5,
+      "peak_context_used_percent": 0.0,
+      "plan_types": [],
+      "rate_limits": {},
+      "total_tokens": 22325736,
+      "uncached_input_tokens": 86958
+    },
+    "OpenAI Codex": {
+      "cache_hit_ratio": 0.8274,
+      "distinct_sessions": 1,
+      "peak_context_used_percent": 15.87,
+      "plan_types": [
+        "plus"
+      ],
+      "rate_limits": {
+        "primary": {
+          "latest_used_percent": 12.0,
+          "peak_used_percent": 12.0,
+          "resets_at": 1796032626,
+          "window_minutes": 300
+        },
+        "secondary": {
+          "latest_used_percent": 69.0,
+          "peak_used_percent": 69.0,
+          "resets_at": 1796235548,
+          "window_minutes": 10080
+        }
+      },
+      "total_tokens": 238767,
+      "uncached_input_tokens": 40967
+    }
+  },
+  "schema": 3,
+  "sketch": [
+    "0290bd8cfa1fe8f2",
+    "0be13c192e30ef69",
+    "0c2a80fe8a4c4fc9",
+    "0d4b2fa476a60e94",
+    "0fbea61014895536",
+    "1210ef464073278b",
+    "1391b343a89c2380",
+    "144a8e2179ba0125",
+    "16c29f590fc69257",
+    "17af21f01a70f9b8",
+    "1d4c49f532b05afa",
+    "1f9773d1d95eab77",
+    "261807ec678598f0",
+    "26278e5457449c2f",
+    "2a63f41a4bd6bfd0",
+    "2ffa033a0c9c5434",
+    "31ee673134ea9280",
+    "32753a96e8d89ff9",
+    "365627f753c5b00e",
+    "3b5c86652bc689c5",
+    "4d48392a3154f7d6",
+    "4e69c687fc84df3f",
+    "51e379099601e16f",
+    "5a58899af6e905b3",
+    "66c3507a1217e6c7",
+    "6a34703b9dd61ce8",
+    "88270bfac7ea7ac3",
+    "8ace591757b26cef",
+    "8d4012e6aa462365",
+    "918a1fcca4d19ab8",
+    "921fa52b890698e2",
+    "a44c107728a1b32b",
+    "a4c20db1099c7906",
+    "a69d12f134d65f45",
+    "a852d18ca264b4f5",
+    "b4f7f2afe4c5d20f",
+    "b5d3dbfafae45acc",
+    "b5d6dbcea4a6b268",
+    "b832de2bcd1a9f8d",
+    "be1a79728f0dcf7c",
+    "c3213c3b2097011d",
+    "c60d0d4d3553902e",
+    "c682819925f37759",
+    "d0f903d94fbcf9f1",
+    "d3bac9e6803a5d0d",
+    "d4545ee1b0f18c6e",
+    "d666d0a557c2ba1b",
+    "de043bf4193cf128",
+    "e572c1515fe36395",
+    "ef639ec239804ab9",
+    "f1d82ed4b4da19f1",
+    "f2985f18a44661b0",
+    "f308aa98f00e8f73",
+    "fa366199f76e15dd"
+  ],
+  "sources": {
+    "Claude Code": {
+      "cache_creation": 86864,
+      "cache_read": 22223812,
+      "input_tokens": 94,
+      "output_tokens": 14966,
+      "reasoning": 0
+    },
+    "OpenAI Codex": {
+      "cache_creation": 0,
+      "cache_read": 196352,
+      "input_tokens": 40967,
+      "output_tokens": 1387,
+      "reasoning": 61
+    }
+  },
+  "totals": {
+    "cache_creation": 86864,
+    "cache_read": 22420164,
+    "input_tokens": 41061,
+    "output_tokens": 16353,
+    "reasoning": 61
+  }
+}
