@@ -24,7 +24,7 @@
   ],
   "vars": {
     "PUBLIC_BASE_URL": "https://trckr.nougenai.com",
-    "TRCKR_ALLOWED_EMAILS": "whoentertains@gmail.com,dave@whovisions.com",
+    "TRCKR_ALLOWED_EMAILS": "whoentertains@gmail.com,dave@whovisions.com,superdavewho@gmail.com",
     "TRCKR_TENANT": "nougen"
     // Google returns to this Worker's own /oauth/google/callback. Setting GOOGLE_REDIRECT_URI to Eye's
     // callback instead routes through Eye's "trckr~" relay (Who-Visions/nougeneye CALLBACK_RELAYS).
