@@ -46,14 +46,15 @@ def test_text_shadow_bill_uses_catalog_fallback(model, rates):
 
 def test_no_nan_negative_or_missing_provenance_in_catalog():
     data = catalog.load_catalog()
-    # 185 models / 89 aliases: +2 Muse Spark records (Standard, Contributor,
-    # verified 2026-11-25) and +5 Muse Spark alias spellings (slash + hyphenated).
-    assert len(data["models"]) == 185
-    assert len(data["aliases"]) == 89
+    # 192 models / 95 aliases: the 185 / 89 of 2026-11-25 (which added Muse Spark) plus the
+    # 2026-12-01 re-read of the Meta page: +7 records (Wonder, Spark 1.2/1.1/1.2-contributor,
+    # Ember, Image, Voice Transcribe) and +6 Wonder/Ember alias spellings.
+    assert len(data["models"]) == 192
+    assert len(data["aliases"]) == 95
     for record in data["models"].values():
         assert record["source_url"].startswith("https://")
-        # The 2026-09-29 snapshot; Muse Spark rows were verified later, 2026-11-25.
-        assert record["verified_on"] in ("2026-09-29", "2026-11-25")
+        # The 2026-09-29 snapshot; the Meta rows were verified later (2026-11-25, re-read 2026-12-01).
+        assert record["verified_on"] in ("2026-09-29", "2026-11-25", "2026-12-01")
         for rates in record["rates"].values():
             assert all(math.isfinite(rate) and rate >= 0 for rate in rates.values())
 
@@ -214,3 +215,54 @@ def test_standalone_cli_from_another_directory(tmp_path, date_arg, expected_stat
         assert "error:" in result.stderr
         assert "Traceback" not in result.stderr
     assert not list(tmp_path.iterdir())  # The CLI must not write in the caller's directory.
+
+
+# --- Meta Model API, read from https://dev.meta.ai/docs/pricing-rate-limits on 2026-12-01 ---
+META_TEXT = {  # model: (input, output, cached input) USD per 1M tokens, Standard or Contributor
+    "muse-wonder-1.0": (4.0, 20.0, 0.2),
+    "muse-spark-1.3": (1.25, 4.25, 0.15),
+    "muse-spark-1.2": (1.25, 4.25, 0.15),
+    "muse-spark-1.1": (1.25, 4.25, 0.15),
+    "muse-spark-1.3-contributor": (0.1, 0.2, 0.002),
+    "muse-spark-1.2-contributor": (0.1, 0.2, 0.002),
+    "muse-ember-1.0": (0.1, 0.5, 0.004),
+}
+
+
+@pytest.mark.parametrize("model,rates", sorted(META_TEXT.items()))
+def test_meta_text_rates_match_the_published_page(model, rates):
+    record = catalog.lookup_model(model)
+    assert record is not None and record["vendor"] == "meta"
+    assert record["billing_status"] == "priced"
+    assert record["source_url"] == "https://dev.meta.ai/docs/pricing-rate-limits.md"
+    assert tracker.price_for(model)[:3] == rates
+
+
+def test_meta_ember_bills_the_whole_request_at_long_context_rates_above_200k():
+    record = catalog.lookup_model("muse-ember-1.0")
+    assert record["long_context_threshold"] == 200000
+    assert record["long_context_modalities"]["text"] == {"cache_read": 0.012, "input": 0.3, "output": 1.5}
+
+
+def test_meta_web_search_grounding_is_metered_separately_on_reasoning_models():
+    for model in ("muse-wonder-1.0", "muse-spark-1.3", "muse-spark-1.2", "muse-spark-1.1", "muse-ember-1.0"):
+        assert catalog.lookup_model(model)["metered"]["web_search_grounding_usd_per_1k"] == 2.5
+    assert catalog.lookup_model("muse-spark-1.3-contributor")["metered"] == {}
+
+
+def test_meta_image_and_voice_use_the_per_unit_meters_not_token_rates():
+    image = catalog.lookup_model("muse-image-1.0")
+    assert image["metered"] == {"images": 0.01} and image["rates"] == {}
+    voice = catalog.lookup_model("muse-voice-transcribe-1.0")
+    assert voice["metered"] == {"minutes": pytest.approx(0.18 / 60)} and voice["rates"] == {}
+
+
+@pytest.mark.parametrize("spelling,target", [
+    ("muse-wonder", "muse-wonder-1.0"), ("meta/muse-wonder", "muse-wonder-1.0"), ("meta-muse-wonder", "muse-wonder-1.0"),
+    ("muse-ember", "muse-ember-1.0"), ("meta/muse-ember", "muse-ember-1.0"), ("meta-muse-ember", "muse-ember-1.0"),
+])
+def test_meta_alias_spellings_resolve_to_the_canonical_record(spelling, target):
+    got, want = catalog.lookup_model(spelling), catalog.lookup_model(target)
+    assert got.pop("requested_model") == spelling   # lookup records which spelling was asked for
+    assert want.pop("requested_model") == target
+    assert got == want
