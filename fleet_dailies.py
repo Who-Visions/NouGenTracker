@@ -658,11 +658,43 @@ def export_days(
             "provider_stats": bucket["provider_stats"],
         }
         path = root / f"{day}.json"
+        if _would_shrink_final_day(path, record):
+            # A finished day was already published with more data than this
+            # export saw (aged logs rotated away). Keep the full one.
+            continue
         # Replace, never append: one file per (machine, day) is what makes a
-        # re-export idempotent.
-        path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        # re-export idempotent. Written atomically so a kill mid-write can never
+        # leave a 0-byte file that breaks CI (blade1tb 2026-11-25).
+        _atomic_write_text(path, json.dumps(record, indent=2, sort_keys=True) + "\n")
         written.append(path)
     return written
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write via a temp file in the same directory, then os.replace over the target."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def _would_shrink_final_day(path: Path, record: Dict[str, Any]) -> bool:
+    """True when `path` holds a final (non-partial) day with more invocations than `record`."""
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False  # missing, empty or corrupt: the new record should replace it
+    if old.get("partial", True):
+        return False
+    if old.get("counter") != record.get("counter"):
+        return False  # different counting code: a corrected (lower) count must be able to replace it
+    return int(old.get("invocations") or 0) > int(record.get("invocations") or 0)
 
 
 # --- aggregate ------------------------------------------------------------
