@@ -692,6 +692,8 @@ def _would_shrink_final_day(path: Path, record: Dict[str, Any]) -> bool:
         return False  # missing, empty or corrupt: the new record should replace it
     if old.get("partial", True):
         return False
+    if old.get("counter") != record.get("counter"):
+        return False  # different counting code: a corrected (lower) count must be able to replace it
     return int(old.get("invocations") or 0) > int(record.get("invocations") or 0)
 
 

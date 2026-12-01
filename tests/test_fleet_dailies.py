@@ -619,3 +619,13 @@ def test_export_still_updates_a_partial_day_and_leaves_no_temp_files(tmp_path):
     day_file = tmp_path / "boxa" / "2026-07-31.json"
     assert json.loads(day_file.read_text(encoding="utf-8"))["invocations"] == 2
     assert [p.name for p in day_file.parent.iterdir()] == ["2026-07-31.json"]
+
+
+def test_export_replaces_a_final_day_when_the_counting_code_changed(tmp_path, monkeypatch):
+    full = [_inv("2026-07-01", input_tokens=5), _inv("2026-07-01", input_tokens=7)]
+    monkeypatch.setattr(fd, "counter_fingerprint", lambda: "oldcounter0001")
+    fd.export_days(full, machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path)
+    monkeypatch.setattr(fd, "counter_fingerprint", lambda: "newcounter0002")
+    fd.export_days(full[:1], machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path)
+    rec = json.loads((tmp_path / "boxa" / "2026-07-01.json").read_text(encoding="utf-8"))
+    assert rec["counter"] == "newcounter0002" and rec["invocations"] == 1
