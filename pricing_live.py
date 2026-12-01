@@ -170,7 +170,11 @@ CLAUDE_CACHE_RATIO_BY_FAMILY = {
 }
 
 
-_RATIO_CLAUSE = re.compile(r"(\d*\.\d+)\s*x\s+on\s+((?:Claude\s+[A-Za-z]+\s+[\d.]+(?:\s*(?:,|and)\s*)?)+)", re.I)
+_RATIO_LIST = r"((?:Claude\s+[A-Za-z]+\s+[\d.]+(?:\s*,\s*(?:and\s+)?|\s+and\s+)?)+)"
+# "0.05x on Claude Opus 5.5"
+_RATIO_CLAUSE = re.compile(r"(\d*\.\d+)\s*x\s+on\s+" + _RATIO_LIST, re.I)
+# "... on Claude Fable 5.2, Claude Mythos 5.2, and Claude Fable 5.1 are priced at 0.025x the base input price"
+_RATIO_CLAUSE_AFTER = re.compile(r"\bon\s+" + _RATIO_LIST + r"[^.|]*?(\d*\.\d+)\s*x", re.I)
 _RATIO_MODEL = re.compile(r"Claude\s+([A-Za-z]+)\s+([\d.]+)", re.I)
 
 
@@ -182,11 +186,15 @@ def learn_claude_cache_ratios(text: str) -> dict:
     and gate 2.c then rejects that family's genuine live row.
     """
     learned = {}
-    for m in _RATIO_CLAUSE.finditer(text or ""):
-        ratio = float(m.group(1))
+    # "after" phrasing first, then the explicit "Nx on <models>" phrasing, which is the more
+    # specific one and so wins when both match the same models.
+    clauses = [(m.group(2), m.group(1)) for m in _RATIO_CLAUSE_AFTER.finditer(text or "")]
+    clauses += [(m.group(1), m.group(2)) for m in _RATIO_CLAUSE.finditer(text or "")]
+    for ratio_s, models in clauses:
+        ratio = float(ratio_s)
         if not 0 < ratio < 1:
             continue
-        for fam, ver in _RATIO_MODEL.findall(m.group(2)):
+        for fam, ver in _RATIO_MODEL.findall(models):
             learned[f"{fam.lower()}-{ver.rstrip('.')}"] = ratio
     CLAUDE_CACHE_RATIO_BY_FAMILY.update(learned)
     return learned
@@ -407,6 +415,8 @@ def parse_anthropic_pricing(text: str) -> dict:
                 if in_table and headers and len(parts) >= len(headers):
                     row = dict(zip(headers, parts))
                     model_raw = parts[0]
+                    if re.search(r"prompts?\s+over|over\s+[\d,]+\s+tokens", model_raw, re.I):
+                        continue  # long-context tier row: the standard tier is the one a normal turn bills at
                     inp_col = next((v for k, v in row.items() if "base input" in k or ("input" in k and "batch" not in k and "fast" not in k)), None)
                     out_col = next((v for k, v in row.items() if "output" in k and "batch" not in k and "fast" not in k), None)
                     cache_col = next((v for k, v in row.items() if "cache hit" in k or "cache read" in k), None)
@@ -437,9 +447,9 @@ def parse_anthropic_pricing(text: str) -> dict:
                                     logger.warning("Rejecting %s: %s", key, reason)
                                     continue
                                 val = (inp_val, out_val, cache_val)
-                                results[key] = val
+                                results.setdefault(key, val)  # first row wins, so a later tier cannot overwrite it
                                 if "." in key:
-                                    results[key.replace(".", "-")] = val
+                                    results.setdefault(key.replace(".", "-"), val)
 
         # 2. Try HTML tables if markdown did not produce results
         if not results:
