@@ -588,3 +588,34 @@ def test_undated_record_is_dropped_only_when_a_window_is_asked_for(tmp_path):
     )
     assert len(fd.load_fleet(tmp_path)) == 1
     assert len(fd.load_fleet(tmp_path, since="2026-01-01")) == 0
+
+
+# --- export safety: an export must never empty or shrink a finished day ----
+
+def test_export_replaces_a_corrupt_or_empty_day(tmp_path):
+    day_file = tmp_path / "boxa" / "2026-07-01.json"
+    day_file.parent.mkdir(parents=True)
+    day_file.write_bytes(b"")  # the 0-byte file that broke CI on 2026-11-25
+    fd.export_days([_inv("2026-07-01", input_tokens=5)], machine="boxa",
+                   today=date(2026, 7, 31), dailies_dir=tmp_path)
+    assert json.loads(day_file.read_text(encoding="utf-8"))["invocations"] == 1
+
+
+def test_export_keeps_a_final_day_when_the_new_export_saw_less(tmp_path):
+    full = [_inv("2026-07-01", input_tokens=5), _inv("2026-07-01", input_tokens=7)]
+    fd.export_days(full, machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path)
+    day_file = tmp_path / "boxa" / "2026-07-01.json"
+    before = day_file.read_text(encoding="utf-8")
+    written = fd.export_days(full[:1], machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path)
+    assert day_file.read_text(encoding="utf-8") == before
+    assert day_file not in written
+
+
+def test_export_still_updates_a_partial_day_and_leaves_no_temp_files(tmp_path):
+    fd.export_days([_inv("2026-07-31", input_tokens=1)], machine="boxa",
+                   today=date(2026, 7, 31), dailies_dir=tmp_path)
+    fd.export_days([_inv("2026-07-31", input_tokens=1), _inv("2026-07-31", input_tokens=2)],
+                   machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path)
+    day_file = tmp_path / "boxa" / "2026-07-31.json"
+    assert json.loads(day_file.read_text(encoding="utf-8"))["invocations"] == 2
+    assert [p.name for p in day_file.parent.iterdir()] == ["2026-07-31.json"]
