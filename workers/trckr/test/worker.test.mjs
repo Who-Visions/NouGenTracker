@@ -171,3 +171,16 @@ test('before the Google client is set, sign-in pages say so instead of sending p
   const prices = await call('/v1/prices');
   assert.equal(prices.status, 200, 'the public price board still works');
 });
+
+
+test('GET /help describes the server from the live tool list and needs no auth', async () => {
+  const { call } = await setup();
+  const res = await call('/help');
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.connect.mcp_endpoint, `${BASE}/mcp`);
+  assert.deepEqual(body.tools.map((t) => t.name), TOOLS.map((t) => t.name));
+  assert.ok(body.endpoints['/help'] && body.endpoints['/healthz'] && body.endpoints['/v1/turns']);
+  const post = await call('/help', { method: 'POST' });
+  assert.notEqual(post.status, 200);
+});
