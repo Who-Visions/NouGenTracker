@@ -2,7 +2,7 @@
 // ingest endpoint for hooks, and a cron that re-reads every provider's pricing page.
 import { createAuth, sha256b64u } from './auth.js';
 import { priceTurn } from './engine.js';
-import { createMcp } from './mcp.js';
+import { createMcp, TOOLS } from './mcp.js';
 import { createBudgets, budgetText } from './budget.js';
 import { boardView, connectView } from './pages.js';
 import { SOURCES, refreshAll } from './pricing/pool.js';
@@ -28,6 +28,31 @@ const PAGE_HEADERS = {
 const BOARD_JS = `(()=>{const q=document.getElementById('q');if(!q)return;q.addEventListener('input',()=>{const v=q.value.trim().toLowerCase();for(const d of document.querySelectorAll('details.prov')){let any=false;for(const r of d.querySelectorAll('tbody tr')){const hit=!v||r.dataset.q.includes(v);r.hidden=!hit;any||=hit;}d.hidden=!any;if(v&&any)d.open=true;}});})();`;
 
 const LOCAL_TURN_LIMIT = 500;
+
+// "How do I use this server": built from the live TOOLS list so it cannot drift from /mcp.
+export function buildHelp(base) {
+  return {
+    service: 'nougen-trckr',
+    summary: 'NouGen Trckr: per-turn token usage and cost ledger with provider prices read from their own pricing pages.',
+    connect: {
+      mcp_endpoint: `${base}/mcp`,
+      transport: 'streamable-http (POST JSON-RPC)',
+      auth: 'OAuth sign-in (Google) for the MCP; an ingest key (Authorization: Bearer trk_...) for POST /v1/turns.',
+      connect_page: `${base}/connect`,
+    },
+    endpoints: {
+      '/mcp': 'MCP JSON-RPC endpoint (needs a token)',
+      '/healthz': 'Liveness (200 when up)',
+      '/help': 'This page',
+      '/connect': 'How to connect a client',
+      '/v1/turns': 'POST: batch ingest of turns, up to 500 per request (ingest key)',
+      '/v1/prices': 'GET: the price pools in force',
+      '/v1/budget': 'GET or POST: budgets',
+    },
+    notes: ['Use a custom User-Agent: the edge blocks default library agents with error 1010.'],
+    tools: TOOLS.map((t) => ({ name: t.name, description: String(t.description || '').split(/(?<=[.!?])\s/)[0] })),
+  };
+}
 
 export function makeApp(env, deps = {}) {
   const store = deps.store || createStore(env.DB);
@@ -146,6 +171,7 @@ export function makeApp(env, deps = {}) {
     const base = baseFor(req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/healthz') return json(200, { ok: true, service: 'nougen-trckr' });
+    if (url.pathname === '/help' && req.method === 'GET') return json(200, buildHelp(base));
     if (url.pathname === '/assets/trckr.js') return new Response(BOARD_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /mcp\n', { headers: { 'content-type': 'text/plain' } });
 
