@@ -46,11 +46,11 @@ def test_text_shadow_bill_uses_catalog_fallback(model, rates):
 
 def test_no_nan_negative_or_missing_provenance_in_catalog():
     data = catalog.load_catalog()
-    # 192 models / 95 aliases: the 185 / 89 of 2026-11-25 (which added Muse Spark) plus the
+    # 194 models / 97 aliases (2026-12-01: +claude-fable-5-2 and claude-haiku-5-5 from Anthropic's page); before that 192 / 95: the 185 / 89 of 2026-11-25 (which added Muse Spark) plus the
     # 2026-12-01 re-read of the Meta page: +7 records (Wonder, Spark 1.2/1.1/1.2-contributor,
     # Ember, Image, Voice Transcribe) and +6 Wonder/Ember alias spellings.
-    assert len(data["models"]) == 192
-    assert len(data["aliases"]) == 95
+    assert len(data["models"]) == 194
+    assert len(data["aliases"]) == 97
     for record in data["models"].values():
         assert record["source_url"].startswith("https://")
         # The 2026-09-29 snapshot; the Meta rows were verified later (2026-11-25, re-read 2026-12-01).
@@ -265,4 +265,27 @@ def test_meta_alias_spellings_resolve_to_the_canonical_record(spelling, target):
     got, want = catalog.lookup_model(spelling), catalog.lookup_model(target)
     assert got.pop("requested_model") == spelling   # lookup records which spelling was asked for
     assert want.pop("requested_model") == target
+    assert got == want
+
+
+# --- Anthropic page read 2026-12-01: the two models that were missing from the catalog ---
+def test_claude_fable_5_2_matches_the_published_row():
+    r = catalog.lookup_model("claude-fable-5-2")
+    assert r["vendor"] == "anthropic" and r["billing_status"] == "priced"
+    assert r["rates"]["text"] == {"input": 8.0, "output": 40.0, "cache_read": 0.2, "cache_write_5m": 10.0, "cache_write_1h": 16.0}
+    assert tracker.price_for("claude-fable-5-2")[:3] == (8.0, 40.0, 0.2)
+
+
+def test_claude_haiku_5_5_has_a_100k_prompt_tier():
+    r = catalog.lookup_model("claude-haiku-5-5")
+    assert r["rates"]["text"] == {"input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write_5m": 0.125, "cache_write_1h": 0.2}
+    assert r["long_context_threshold"] == 100000
+    assert r["long_context_modalities"]["text"] == {"input": 0.5, "output": 2.5, "cache_read": 0.05, "cache_write_5m": 0.625, "cache_write_1h": 1.0}
+    assert tracker.price_for("claude-haiku-5-5")[:3] == (0.1, 0.5, 0.01)
+
+
+@pytest.mark.parametrize("spelling,target", [("claude-fable-5.2", "claude-fable-5-2"), ("claude-haiku-5.5", "claude-haiku-5-5")])
+def test_dotted_spellings_of_the_new_claude_models_resolve(spelling, target):
+    got, want = catalog.lookup_model(spelling), catalog.lookup_model(target)
+    got.pop("requested_model"), want.pop("requested_model")
     assert got == want
