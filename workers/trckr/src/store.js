@@ -32,12 +32,24 @@ function snapRow(r) {
 const ET_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 export const easternDay = (iso) => ET_DAY.format(new Date(iso));
 
+// Every table the Worker's SQL touches. test/schema.test.mjs pins this to what the migrations
+// create, so it cannot drift in either direction.
+export const REQUIRED_TABLES = ['turns', 'snapshots', 'snapshot_reads', 'ingest_keys', 'settings', 'budgets', 'budget_events', 'fetch_log'];
+
 export function createStore(db) {
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
 
   return {
+    // Which of the tables this code needs are missing from the database. A code-only deploy
+    // can land ahead of `d1 migrations apply`; this turns the resulting random 500s into one
+    // named, checkable fact (see /healthz).
+    async missingTables() {
+      const rows = await all("SELECT name FROM sqlite_master WHERE type = 'table'");
+      const have = new Set(rows.map((r) => r.name));
+      return REQUIRED_TABLES.filter((t) => !have.has(t));
+    },
     // Current and historical snapshots follow the snapshot_reads timeline, not first-fetch time.
     async latestSnapshot(source) {
       return snapRow(await first(

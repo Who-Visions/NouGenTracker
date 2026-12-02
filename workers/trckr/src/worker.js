@@ -170,7 +170,18 @@ export function makeApp(env, deps = {}) {
     const url = new URL(req.url);
     const base = baseFor(req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (url.pathname === '/healthz') return json(200, { ok: true, service: 'nougen-trckr' });
+    if (url.pathname === '/healthz') {
+      let missing = [];
+      try {
+        missing = await store.missingTables();
+      } catch (e) {
+        return json(503, { ok: false, service: 'nougen-trckr', error: 'database unreachable' });
+      }
+      if (missing.length) {
+        return json(503, { ok: false, service: 'nougen-trckr', error: 'schema behind code', missing_tables: missing, hint: 'run: wrangler d1 migrations apply nougen-trckr --remote' });
+      }
+      return json(200, { ok: true, service: 'nougen-trckr' });
+    }
     if (url.pathname === '/help' && req.method === 'GET') return json(200, buildHelp(base));
     if (url.pathname === '/assets/trckr.js') return new Response(BOARD_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /mcp\n', { headers: { 'content-type': 'text/plain' } });
