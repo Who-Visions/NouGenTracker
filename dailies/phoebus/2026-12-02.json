@@ -9,15 +9,15 @@
     "reasoning": 0
   },
   "exact": {
-    "cache_creation": 4028705,
+    "cache_creation": 4387818,
     "cache_read": 179247006,
-    "input_tokens": 1511,
-    "output_tokens": 461824,
+    "input_tokens": 1515,
+    "output_tokens": 461986,
     "reasoning": 0
   },
-  "generated_at": "2026-12-02T23:47:54-05:00",
+  "generated_at": "2026-12-03T03:55:32-05:00",
   "generated_by": "claude-cli",
-  "invocations": 796,
+  "invocations": 798,
   "machine": "phoebus",
   "models": {
     "Gemini 4 Neon (High) (estimated)": {
@@ -49,10 +49,10 @@
       "reasoning": 0
     },
     "claude-sonnet-5-5": {
-      "cache_creation": 2011689,
+      "cache_creation": 2370802,
       "cache_read": 77286947,
-      "input_tokens": 640,
-      "output_tokens": 248684,
+      "input_tokens": 644,
+      "output_tokens": 248846,
       "reasoning": 0
     },
     "gemini-3-flash-preview (estimated)": {
@@ -63,17 +63,17 @@
       "reasoning": 0
     }
   },
-  "partial": true,
+  "partial": false,
   "provider_stats": {
     "Claude Code": {
-      "cache_hit_ratio": 0.978,
-      "cache_write_tokens": 4028705,
+      "cache_hit_ratio": 0.9761,
+      "cache_write_tokens": 4387818,
       "distinct_sessions": 4,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
-      "total_tokens": 183739046,
-      "uncached_input_tokens": 4030216
+      "total_tokens": 184098325,
+      "uncached_input_tokens": 4389333
     }
   },
   "schema": 3,
@@ -152,18 +152,18 @@
       "reasoning": 0
     },
     "Claude Code": {
-      "cache_creation": 4028705,
+      "cache_creation": 4387818,
       "cache_read": 179247006,
-      "input_tokens": 1511,
-      "output_tokens": 461824,
+      "input_tokens": 1515,
+      "output_tokens": 461986,
       "reasoning": 0
     }
   },
   "totals": {
-    "cache_creation": 4028705,
+    "cache_creation": 4387818,
     "cache_read": 179985988,
-    "input_tokens": 113805,
-    "output_tokens": 491823,
+    "input_tokens": 113809,
+    "output_tokens": 491985,
     "reasoning": 0
   }
 }
