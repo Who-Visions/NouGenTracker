@@ -156,6 +156,9 @@ export function createStore(db) {
            SUM(COALESCE(cost_nano, 0)) AS cost_nano, SUM(COALESCE(savings_nano, 0)) AS savings_nano,
            SUM(CASE WHEN status IN ('unpriced', 'quarantined') THEN 1 ELSE 0 END) AS unpriced,
            SUM(CASE WHEN status = 'local' THEN 1 ELSE 0 END) AS local,
+           SUM(CASE WHEN status = 'no_tokens' THEN 1 ELSE 0 END) AS no_tokens,
+           SUM(CASE WHEN status = 'shadow' THEN 1 ELSE 0 END) AS shadow,
+           SUM(CASE WHEN status = 'shadow' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS shadow_nano,
            MIN(at) AS first_at, MAX(at) AS last_at
          FROM turns WHERE ${where.join(' AND ')} GROUP BY k`,
         ...args,
@@ -163,8 +166,8 @@ export function createStore(db) {
       const groups = new Map();
       for (const r of rows) {
         const k = byDay ? easternDay(`${r.k}:00:00Z`) : r.k;
-        const g = groups.get(k) || { key: k, turns: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, cost_nano: 0, savings_nano: 0, unpriced: 0, local: 0, first_at: r.first_at, last_at: r.last_at };
-        for (const f of ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local']) g[f] += r[f] || 0;
+        const g = groups.get(k) || { key: k, turns: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, cost_nano: 0, savings_nano: 0, unpriced: 0, local: 0, no_tokens: 0, shadow: 0, shadow_nano: 0, first_at: r.first_at, last_at: r.last_at };
+        for (const f of ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local', 'no_tokens', 'shadow', 'shadow_nano']) g[f] += r[f] || 0;
         if (r.first_at < g.first_at) g.first_at = r.first_at;
         if (r.last_at > g.last_at) g.last_at = r.last_at;
         groups.set(k, g);
@@ -175,6 +178,9 @@ export function createStore(db) {
           ...g,
           total_tokens: read + g.output,
           cost_usd: g.cost_nano / 1e9,
+          // Shadow rows (free plans) are list price, not a bill: actual is the cost without them.
+          shadow_cost_usd: g.shadow_nano / 1e9,
+          actual_cost_usd: (g.cost_nano - g.shadow_nano) / 1e9,
           cache_savings_usd: g.savings_nano / 1e9,
           cache_hit_rate: read ? g.cache_read / read : null,
         };
