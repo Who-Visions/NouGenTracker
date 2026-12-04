@@ -3,82 +3,98 @@
   "date": "2026-12-04",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 204708,
-    "input_tokens": 10452,
-    "output_tokens": 1959,
+    "cache_read": 225637,
+    "input_tokens": 11666,
+    "output_tokens": 2166,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 496384,
-    "input_tokens": 579080,
-    "output_tokens": 646,
-    "reasoning": 249
+    "cache_read": 2426240,
+    "input_tokens": 1030524,
+    "output_tokens": 1776,
+    "reasoning": 797
   },
-  "generated_at": "2026-12-04T10:54:49-05:00",
+  "generated_at": "2026-12-04T14:54:53-05:00",
   "generated_by": "claude-cli",
-  "invocations": 21,
+  "invocations": 37,
   "machine": "blade1tb",
   "models": {
     "Gemini 4 Neon (Low) (estimated)": {
       "cache_creation": 0,
-      "cache_read": 204708,
-      "input_tokens": 10452,
-      "output_tokens": 1959,
+      "cache_read": 225637,
+      "input_tokens": 11666,
+      "output_tokens": 2166,
       "reasoning": 0
     },
     "gpt-6-luna": {
       "cache_creation": 0,
-      "cache_read": 496384,
-      "input_tokens": 579080,
-      "output_tokens": 646,
-      "reasoning": 249
+      "cache_read": 2426240,
+      "input_tokens": 1030524,
+      "output_tokens": 1776,
+      "reasoning": 797
     }
   },
   "partial": true,
   "provider_stats": {
     "OpenAI Codex": {
-      "cache_hit_ratio": 0.4616,
+      "cache_hit_ratio": 0.7019,
       "distinct_sessions": 1,
-      "peak_context_used_percent": 59.73,
+      "peak_context_used_percent": 64.1,
       "plan_types": [
         "plus"
       ],
       "rate_limits": {
         "primary": {
-          "latest_used_percent": 0.0,
-          "peak_used_percent": 0.0,
-          "resets_at": 1796374093,
+          "latest_used_percent": 3.0,
+          "peak_used_percent": 3.0,
+          "resets_at": 1796420333,
           "window_minutes": 300
         },
         "secondary": {
-          "latest_used_percent": 1.0,
-          "peak_used_percent": 1.0,
+          "latest_used_percent": 4.0,
+          "peak_used_percent": 4.0,
           "resets_at": 1796890457,
           "window_minutes": 10080
         }
       },
-      "total_tokens": 1076359,
-      "uncached_input_tokens": 579080
+      "total_tokens": 3459337,
+      "uncached_input_tokens": 1030524
     }
   },
   "schema": 3,
   "sketch": [
+    "09847e00c7060cbb",
+    "1316c857d1ab4712",
     "1e91a4ab1add1bc2",
     "238dac5450d4e0d0",
     "27ddd79431c95cfd",
     "30731a062a28cc8c",
     "3ee6cb5ee7a9a7b0",
+    "3f83798695c4641c",
+    "42aeabec1bdb721f",
+    "4397f9ba9cacc9bd",
+    "441426fa61a0d85b",
     "57858900084ecf32",
     "5bff977ef10c7442",
     "5f16c1f2b4c66a05",
     "64b7aba00e81f7dc",
     "65768930767d33f7",
+    "6a77c8a256dfd362",
+    "72ab94272f3f59bd",
     "7728cb9c7f32ceab",
+    "79705d1d5c8c6c03",
     "86584194ddd61ba5",
     "8bc007639806b637",
     "8bfb4e9fabf9c900",
+    "9004edc462940978",
+    "918cd8a4313f7d3a",
+    "929a53fad7454a6e",
+    "9ffbed209fc734aa",
     "a432fca579e4e45f",
+    "b0b3cb3e16680c14",
+    "bbb4e82cf992967c",
+    "c4c5e1e609d66c93",
     "c6e29f6336de4c95",
     "ca2508c051c39c7c",
     "e205137314549c38",
@@ -89,24 +105,24 @@
   "sources": {
     "Antigravity (Fallback)": {
       "cache_creation": 0,
-      "cache_read": 204708,
-      "input_tokens": 10452,
-      "output_tokens": 1959,
+      "cache_read": 225637,
+      "input_tokens": 11666,
+      "output_tokens": 2166,
       "reasoning": 0
     },
     "OpenAI Codex": {
       "cache_creation": 0,
-      "cache_read": 496384,
-      "input_tokens": 579080,
-      "output_tokens": 646,
-      "reasoning": 249
+      "cache_read": 2426240,
+      "input_tokens": 1030524,
+      "output_tokens": 1776,
+      "reasoning": 797
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 701092,
-    "input_tokens": 589532,
-    "output_tokens": 2605,
-    "reasoning": 249
+    "cache_read": 2651877,
+    "input_tokens": 1042190,
+    "output_tokens": 3942,
+    "reasoning": 797
   }
 }
