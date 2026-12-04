@@ -3,8 +3,8 @@
   "date": "2026-12-03",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 3073943,
-    "input_tokens": 27165,
+    "cache_read": 739860,
+    "input_tokens": 33160,
     "output_tokens": 8856,
     "reasoning": 0
   },
@@ -15,9 +15,9 @@
     "output_tokens": 246435,
     "reasoning": 14802
   },
-  "generated_at": "2026-12-03T22:53:32-05:00",
+  "generated_at": "2026-12-04T02:53:32-05:00",
   "generated_by": "claude-cli",
-  "invocations": 658,
+  "invocations": 659,
   "machine": "blade1tb",
   "models": {
     "<synthetic>": {
@@ -29,8 +29,8 @@
     },
     "Gemini 4 Neon (Low) (estimated)": {
       "cache_creation": 0,
-      "cache_read": 3073943,
-      "input_tokens": 27165,
+      "cache_read": 739860,
+      "input_tokens": 33160,
       "output_tokens": 8856,
       "reasoning": 0
     },
@@ -56,12 +56,12 @@
       "reasoning": 14802
     }
   },
-  "partial": true,
+  "partial": false,
   "provider_stats": {
     "Claude Code": {
       "cache_hit_ratio": 0.9063,
       "cache_write_tokens": 10554236,
-      "distinct_sessions": 69,
+      "distinct_sessions": 70,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
@@ -95,7 +95,6 @@
   },
   "schema": 3,
   "sketch": [
-    "000d5e66fd4c13b9",
     "00749fe839a57173",
     "008b8ed74b770f92",
     "00a4be77e2192e4f",
@@ -119,6 +118,7 @@
     "090a6b881c79be78",
     "09328bcdc8846e56",
     "09c0defd022afd32",
+    "0a16351f75da63d8",
     "0a8c9795036cd4b1",
     "0ad5ed150c08b48e",
     "0b415da0e0d0194c",
@@ -131,9 +131,11 @@
     "0db72c183df3f7f3",
     "0df5503bf3745921",
     "0e924ffe8b396ae2",
+    "10a727945cca9be6",
     "10e928762208241a",
     "1115e83530d29c78",
     "1119e83f3c8a0d24",
+    "115aef98421d6dad",
     "1175cb03d22d9cf3",
     "11986f69f57fba9a",
     "120aa947bbc0c1f2",
@@ -156,15 +158,13 @@
     "16f23ac02b91e37f",
     "17170cb74e48405f",
     "1725de95758b768e",
-    "175654978abed6bf",
-    "17de1741ebd55d79",
-    "18020b1be52db666"
+    "175654978abed6bf"
   ],
   "sources": {
     "Antigravity (Fallback)": {
       "cache_creation": 0,
-      "cache_read": 3073943,
-      "input_tokens": 27165,
+      "cache_read": 739860,
+      "input_tokens": 33160,
       "output_tokens": 8856,
       "reasoning": 0
     },
@@ -185,8 +185,8 @@
   },
   "totals": {
     "cache_creation": 10554236,
-    "cache_read": 114933102,
-    "input_tokens": 1083559,
+    "cache_read": 112599019,
+    "input_tokens": 1089554,
     "output_tokens": 255291,
     "reasoning": 14802
   }
