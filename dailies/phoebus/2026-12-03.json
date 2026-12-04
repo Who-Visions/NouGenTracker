@@ -3,9 +3,9 @@
   "date": "2026-12-03",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 0,
-    "input_tokens": 0,
-    "output_tokens": 0,
+    "cache_read": 146013,
+    "input_tokens": 32760,
+    "output_tokens": 2075,
     "reasoning": 0
   },
   "exact": {
@@ -15,11 +15,18 @@
     "output_tokens": 70968,
     "reasoning": 2266
   },
-  "generated_at": "2026-12-03T20:31:02-05:00",
+  "generated_at": "2026-12-04T00:35:34-05:00",
   "generated_by": "claude-cli",
-  "invocations": 186,
+  "invocations": 201,
   "machine": "phoebus",
   "models": {
+    "Gemini 4 Neon (Low) (estimated)": {
+      "cache_creation": 0,
+      "cache_read": 146013,
+      "input_tokens": 32760,
+      "output_tokens": 2075,
+      "reasoning": 0
+    },
     "claude-sonnet-5-5": {
       "cache_creation": 1914825,
       "cache_read": 31560186,
@@ -35,7 +42,7 @@
       "reasoning": 2266
     }
   },
-  "partial": true,
+  "partial": false,
   "provider_stats": {
     "Claude Code": {
       "cache_hit_ratio": 0.9428,
@@ -75,6 +82,7 @@
   "schema": 3,
   "sketch": [
     "01199ecc9d0179f1",
+    "019ab621b72d43ae",
     "02bad895f36bcf92",
     "0300a8dccceaaaaf",
     "034480ae4713709f",
@@ -106,6 +114,7 @@
     "23c52652ecbe12f0",
     "2410af97826d0753",
     "244fcdd00df65a78",
+    "26e81c5839b6f874",
     "2803dd4ec0a97d0a",
     "2814fe9956329c5a",
     "2b80b8af595f8833",
@@ -114,6 +123,7 @@
     "382c1782d7f42ee4",
     "3af2d04bc0bfa3cf",
     "3b0bfac87f64fc84",
+    "3bdc042a4075ef27",
     "3c10ac433d99b407",
     "3c5eb9b6ed05999a",
     "3cef2af8be18cb34",
@@ -134,12 +144,16 @@
     "4ecb7e4d941573b9",
     "4f2971486e3df56d",
     "4f4bc49d8893e3c6",
-    "4fd8ac2966946e19",
-    "514be0bca4296168",
-    "5164960d1491cbcf",
-    "553e042a779d9196"
+    "4fd8ac2966946e19"
   ],
   "sources": {
+    "Antigravity (Fallback)": {
+      "cache_creation": 0,
+      "cache_read": 146013,
+      "input_tokens": 32760,
+      "output_tokens": 2075,
+      "reasoning": 0
+    },
     "Claude Code": {
       "cache_creation": 1914825,
       "cache_read": 31560186,
@@ -157,9 +171,9 @@
   },
   "totals": {
     "cache_creation": 1914825,
-    "cache_read": 33676410,
-    "input_tokens": 151562,
-    "output_tokens": 70968,
+    "cache_read": 33822423,
+    "input_tokens": 184322,
+    "output_tokens": 73043,
     "reasoning": 2266
   }
 }
