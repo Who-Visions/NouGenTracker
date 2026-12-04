@@ -3,11 +3,31 @@
 // Because a turn knows its own size and time, it gets priced the way the provider bills it:
 // the prompt-size tier ("prompts > 200k"), the dated schedule ("starting December 1"), and the
 // cache write TTL are all applied per request. Daily aggregates can't do that; per turn can.
-import { costNano, modelCandidates, nanoToUsd, normalizeModel } from './pricing/core.js';
+import { band, costNano, modelCandidates, nanoToUsd, normalizeModel } from './pricing/core.js';
 import { SOURCES } from './pricing/pool.js';
 
 // Self-hosted runtimes: the tokens are real, the API bill is zero.
 export const LOCAL_PROVIDERS = new Set(['ollama', 'lmstudio', 'lm-studio', 'llama.cpp', 'llamacpp', 'vllm', 'local', 'mlx', 'gemma-local']);
+
+// Static first-party rates for a model no fetched pricing page lists. Meta publishes
+// Muse Spark prices on its own page (https://dev.meta.ai/docs/pricing-rate-limits.md,
+// verified 2026-11-25 in PR #50) but Spark is on none of the five fetched provider
+// pages, so without this row every Spark turn prices $0. Deliberate exception to the
+// "read off a provider's own page" rule in pricing/core.js: the rate is documented,
+// sourced, and marked static in the ref so it can never be mistaken for a page read.
+// Cache-write: Meta publishes no cache-write rate, so cache_write_5m/1h stay null and
+// a turn with cache writes prices as partial, never guessed. (The Python tracker
+// bills cache creation at 1.25x input until a Meta rate is verified; the Worker
+// does not invent that rate here.)
+// Standard tier only. Contributor is separate -contributor models at
+// $0.10/$0.20/$0.002 — never conflated with Standard.
+export const STATIC_RATES = new Map([
+  ['muse-spark', { model: 'muse-spark', display: 'Muse Spark', input: 1.25, output: 4.25, cache_read: 0.15 }],
+  // Key is the normalized id: normalizeModel turns '.' into '-', so 'muse-spark-1.3' arrives as 'muse-spark-1-3'.
+  ['muse-spark-1-3', { model: 'muse-spark-1.3', display: 'Muse Spark 1.3', input: 1.25, output: 4.25, cache_read: 0.15 }],
+  ['meta-muse-spark', { model: 'muse-spark', display: 'Muse Spark', input: 1.25, output: 4.25, cache_read: 0.15 }],
+]);
+const STATIC_SOURCE_URL = 'https://dev.meta.ai/docs/pricing-rate-limits.md';
 
 const FIRST_PARTY = ['anthropic', 'openai', 'google', 'openrouter', 'huggingface'];
 const PROVIDER_ALIASES = { hf: 'huggingface', 'hugging-face': 'huggingface', claude: 'anthropic', gemini: 'google', vertex: 'google', codex: 'openai', chatgpt: 'openai' };
@@ -69,6 +89,24 @@ export async function resolvePrice(store, turn) {
   if (!t.model) return { found: false, reason: 'no model on the turn' };
   if (t.provider && LOCAL_PROVIDERS.has(t.provider)) {
     return { found: true, local: true, provider: t.provider, model: normalizeModel(t.model), basis: 'self-hosted: no API price, tokens tracked at $0' };
+  }
+  // Static Meta row, before the fetched pools: no pool page lists Spark, so the
+  // loop below can never find it. modelCandidates strips a "meta/" prefix, so the
+  // 'muse-spark' key also covers 'meta/muse-spark'; 'meta-muse-spark' needs its
+  // own key because the hyphenated spelling has no prefix to strip.
+  for (const c of modelCandidates(t.model)) {
+    const row = STATIC_RATES.get(c);
+    if (!row) continue;
+    return {
+      found: true,
+      local: false,
+      provider: 'meta',
+      model: row.model,
+      display: row.display,
+      band: band({ input: row.input, output: row.output, cache_read: row.cache_read }),
+      basis: 'static first-party rate (Meta pricing page); no fetched pool lists this model',
+      ref: { source: 'meta-static', snapshot_id: 'static-meta-spark', source_url: STATIC_SOURCE_URL, page_url: STATIC_SOURCE_URL, fetched_at: null, last_seen_at: null, parser: null },
+    };
   }
   const order = t.provider && FIRST_PARTY.includes(t.provider) ? [t.provider] : FIRST_PARTY;
   for (const source of order) {

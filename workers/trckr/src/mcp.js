@@ -162,6 +162,12 @@ function bandText(b) {
   return `${parts.join(', ')}${when.length ? ` (${when.join(', ')})` : ''}${b.quarantined ? ` [held: ${b.quarantined}]` : ''}`;
 }
 
+// Static rows carry no fetch time: say so instead of rendering an empty "read".
+const refText = (ref) =>
+  ref.source === 'meta-static'
+    ? `${ref.source_url} (static first-party rate, verified 2026-11-25; no page read)`
+    : `${ref.source_url}, read ${eastern(ref.fetched_at)} (snapshot ${ref.snapshot_id})`;
+
 function turnText(p) {
   const t = p.tokens;
   const head =
@@ -174,7 +180,7 @@ function turnText(p) {
   if (p.cache_hit_rate !== null) lines.push(`Cache hit rate ${(p.cache_hit_rate * 100).toFixed(1)}%${p.cache_savings_usd ? `, saved ${usd(p.cache_savings_usd)}` : ''}`);
   if (p.components && Object.keys(p.components).length)
     lines.push(`Breakdown: ${Object.entries(p.components).map(([k, c]) => `${k} ${usd(c.usd)}`).join(', ')}`);
-  if (p.price?.ref) lines.push(`Priced from ${p.price.ref.source_url}, read ${eastern(p.price.ref.fetched_at)} (snapshot ${p.price.ref.snapshot_id})`);
+  if (p.price?.ref) lines.push(`Priced from ${refText(p.price.ref)}`);
   return lines.join('\n');
 }
 
@@ -217,7 +223,7 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const price = await resolvePrice(store, { model: a.model, provider: a.provider, at: a.at, input_tokens: a.prompt_tokens || 0 });
       if (!price.found) return ok(`${a.model}: no published price. ${price.reason}`, { found: false, reason: price.reason, candidates: modelCandidates(a.model) });
       if (price.local) return ok(`${a.model}: self-hosted, $0 API cost. Tokens are still tracked.`, price);
-      return ok(`${price.display} [${price.model}]: ${bandText(price.band)}\nSource: ${price.ref.source_url}, read ${eastern(price.ref.fetched_at)} (snapshot ${price.ref.snapshot_id})`, price);
+      return ok(`${price.display} [${price.model}]: ${bandText(price.band)}\nSource: ${refText(price.ref)}`, price);
     },
 
     async trckr_turn_cost(a) {
