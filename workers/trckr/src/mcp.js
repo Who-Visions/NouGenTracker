@@ -15,7 +15,8 @@ const INSTRUCTIONS =
 
 const TURN_PROPS = {
   model: { type: 'string', description: 'Model id as the client reports it, e.g. claude-opus-5-5[1m], gpt-5.5, gemini-2.5-pro, qwen3:32b' },
-  provider: { type: 'string', description: 'anthropic | openai | google | openrouter | huggingface (model as model:provider) | ollama | lmstudio | local. Optional; searched in that order when left out.' },
+  provider: { type: 'string', description: 'anthropic | openai | google | openrouter | huggingface (model as model:provider) | meta (Muse Spark) | ollama | lmstudio | local. Optional; searched in that order when left out.' },
+  plan: { type: 'string', description: 'Billing plan the lane runs on. A free plan such as "meta-free" bills $0: the turn is stored as status shadow, priced at list rate as its shadow cost.' },
   input_tokens: { type: 'integer', minimum: 0, description: 'Uncached input tokens' },
   output_tokens: { type: 'integer', minimum: 0, description: 'Output tokens, reasoning included' },
   cache_read_tokens: { type: 'integer', minimum: 0, description: 'Tokens read from the prompt cache' },
@@ -167,6 +168,10 @@ function turnText(p) {
   const head =
     p.status === 'local'
       ? `${p.turn.model}: $0 (self-hosted)`
+      : p.status === 'no_tokens'
+        ? `${p.turn.model}: no tokens reported. ${p.reason}`
+      : p.status === 'shadow'
+        ? `${p.price.display}: $0 billed (${p.turn.plan}), shadow ${usd(p.cost_usd)} at list rate`
       : p.status === 'unpriced' || p.status === 'quarantined'
         ? `${p.turn.model}: unpriced. ${p.reason}`
         : `${p.price.display}: ${usd(p.cost_usd)}${p.status === 'partial' ? ` (no published rate for ${p.unpriced_components.join(', ')})` : ''}`;

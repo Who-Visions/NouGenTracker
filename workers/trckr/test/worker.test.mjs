@@ -91,7 +91,7 @@ test('full sign-in: Google via Eye relay, consent, PKCE token, then MCP tools', 
   const usage = await rpc('tools/call', { name: 'trckr_usage', arguments: { group_by: 'lane' } });
   assert.equal(usage.result.structuredContent.rows[0].key, 'phoebus-codex');
   const pools = await rpc('tools/call', { name: 'trckr_pools', arguments: {} });
-  assert.equal(pools.result.structuredContent.pools.filter((p) => p.read).length, 3);
+  assert.equal(pools.result.structuredContent.pools.filter((p) => p.read).length, 4); // three fixture pages + the pinned Meta card
   const prices = await rpc('tools/call', { name: 'trckr_prices', arguments: { search: 'haiku' } });
   assert.match(prices.result.content[0].text, /prompt <= 100,000/);
   const unknown = await rpc('tools/call', { name: 'trckr_price', arguments: { model: 'no-such-model' } });
