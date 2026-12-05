@@ -1,0 +1,60 @@
+{
+  "counter": "cfae0dd41682",
+  "date": "2026-12-05",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 789264,
+    "input_tokens": 8642,
+    "output_tokens": 2007,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "generated_at": "2026-12-05T02:55:09-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 8,
+  "machine": "blade1tb",
+  "models": {
+    "Gemini 4 Neon (Low) (estimated)": {
+      "cache_creation": 0,
+      "cache_read": 789264,
+      "input_tokens": 8642,
+      "output_tokens": 2007,
+      "reasoning": 0
+    }
+  },
+  "partial": true,
+  "provider_stats": {},
+  "schema": 3,
+  "sketch": [
+    "090c1e510ae527c4",
+    "270e198a42d072dc",
+    "3171c6c2031a2c6e",
+    "4052ded1ea349140",
+    "b8b8def88b50f894",
+    "e64a1e60a0c43ab4",
+    "f016105ed284a175",
+    "f26ce21e0a957d70"
+  ],
+  "sources": {
+    "Antigravity (Fallback)": {
+      "cache_creation": 0,
+      "cache_read": 789264,
+      "input_tokens": 8642,
+      "output_tokens": 2007,
+      "reasoning": 0
+    }
+  },
+  "totals": {
+    "cache_creation": 0,
+    "cache_read": 789264,
+    "input_tokens": 8642,
+    "output_tokens": 2007,
+    "reasoning": 0
+  }
+}
