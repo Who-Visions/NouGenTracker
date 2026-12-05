@@ -1,0 +1,96 @@
+{
+  "counter": "cfae0dd41682",
+  "date": "2026-12-05",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 1131823,
+    "input_tokens": 34102,
+    "output_tokens": 10023,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "generated_at": "2026-12-05T05:03:30-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 44,
+  "machine": "phoebus",
+  "models": {
+    "Gemini 4 Neon (Low) (estimated)": {
+      "cache_creation": 0,
+      "cache_read": 1131823,
+      "input_tokens": 34102,
+      "output_tokens": 10023,
+      "reasoning": 0
+    }
+  },
+  "partial": true,
+  "provider_stats": {},
+  "schema": 3,
+  "sketch": [
+    "01d723f8e8f48bd0",
+    "04d7dd78ff550756",
+    "07e90bb66348574d",
+    "0920b69b222b5912",
+    "0a3db9e3748f2894",
+    "0dd0af3f8ec48e1c",
+    "0de5a862cede9edf",
+    "0eeb032a53c28e20",
+    "115a34ddcb0ed385",
+    "121da716a358b35f",
+    "148808c4490c772b",
+    "16d8111df4811c94",
+    "1ad93b007a05613d",
+    "25422512f3e9fd98",
+    "280890c046da7db7",
+    "30563d76b31791e4",
+    "363284e6604161b3",
+    "393855999584af3d",
+    "3a33bf8c8c38fa87",
+    "3bfe37b129eb7e46",
+    "3e167eef21d1bc5f",
+    "59d87a0d0cdad942",
+    "5a76a69363c7cbe5",
+    "5d68e1bbc190d8ac",
+    "60128768ce90d737",
+    "830a368a3d9f86d4",
+    "86f8733e5d8028ef",
+    "89d7fab3f80a0faf",
+    "93639d1f9704a412",
+    "9454dedf78071302",
+    "9785660960f90f29",
+    "97af34dafd255081",
+    "a9a17e5add4e00dc",
+    "b5253f1e313c082e",
+    "bbd61ba986a8d257",
+    "bd3451e7daed2283",
+    "c685ddcbcac5f47f",
+    "cff8ba11ac35239b",
+    "d00429a35da813f4",
+    "d75d48f948169fb9",
+    "e2f60898865dab22",
+    "e8330ef8702e30e9",
+    "ef4593ec1f592421",
+    "fb7b2b7e388f01a8"
+  ],
+  "sources": {
+    "Antigravity (Fallback)": {
+      "cache_creation": 0,
+      "cache_read": 1131823,
+      "input_tokens": 34102,
+      "output_tokens": 10023,
+      "reasoning": 0
+    }
+  },
+  "totals": {
+    "cache_creation": 0,
+    "cache_read": 1131823,
+    "input_tokens": 34102,
+    "output_tokens": 10023,
+    "reasoning": 0
+  }
+}
