@@ -1,0 +1,169 @@
+{
+  "counter": "cfae0dd41682",
+  "date": "2026-12-04",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 3642957,
+    "input_tokens": 97901,
+    "output_tokens": 23681,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 3478144,
+    "input_tokens": 1661938,
+    "output_tokens": 5658,
+    "reasoning": 992
+  },
+  "generated_at": "2026-12-05T17:16:46-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 139,
+  "machine": "blade1tb",
+  "models": {
+    "<synthetic>": {
+      "cache_creation": 0,
+      "cache_read": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "reasoning": 0
+    },
+    "Gemini 4 Neon (Low) (estimated)": {
+      "cache_creation": 0,
+      "cache_read": 3642957,
+      "input_tokens": 97901,
+      "output_tokens": 23681,
+      "reasoning": 0
+    },
+    "gpt-6-luna": {
+      "cache_creation": 0,
+      "cache_read": 3478144,
+      "input_tokens": 1661938,
+      "output_tokens": 5658,
+      "reasoning": 992
+    }
+  },
+  "partial": false,
+  "provider_stats": {
+    "OpenAI Codex": {
+      "cache_hit_ratio": 0.6767,
+      "distinct_sessions": 7,
+      "peak_context_used_percent": 64.92,
+      "plan_types": [
+        "plus"
+      ],
+      "rate_limits": {
+        "primary": {
+          "latest_used_percent": 6.0,
+          "peak_used_percent": 6.0,
+          "resets_at": 1796451533,
+          "window_minutes": 300
+        },
+        "secondary": {
+          "latest_used_percent": 4.0,
+          "peak_used_percent": 4.0,
+          "resets_at": 1796890457,
+          "window_minutes": 10080
+        }
+      },
+      "total_tokens": 5146732,
+      "uncached_input_tokens": 1661938
+    }
+  },
+  "schema": 3,
+  "sketch": [
+    "00056e7c46df37e5",
+    "006d399f6bc501a5",
+    "009a2a588462ff01",
+    "0139f64891a03974",
+    "03ea080d7d288c02",
+    "05529fbb8a9d7644",
+    "09256dd15cd60b93",
+    "09847e00c7060cbb",
+    "0d8c855c64d0ad3e",
+    "0e6cd4590f033e6f",
+    "111a029880204e1c",
+    "12965a27ed94e5a5",
+    "1316c857d1ab4712",
+    "139bab5c3b57751a",
+    "13eaababdef7a4af",
+    "1406d35efae2a415",
+    "1d84de90012e1588",
+    "1e91a4ab1add1bc2",
+    "1fffb2233201d460",
+    "205415a8033d0b23",
+    "20b73b7f79773599",
+    "20cd5168395facb6",
+    "2195c409cc1a1573",
+    "2308e7b46ee0d3ed",
+    "2abd60aa583e4dfc",
+    "2b92aa158e8e3426",
+    "30731a062a28cc8c",
+    "3124aebd2a4e0268",
+    "36e298d11a5c3f08",
+    "385cc2191e55f999",
+    "38dcb476dfa6b003",
+    "3b865a187a7af960",
+    "3cea04a6461a36f7",
+    "3d2c580c471fd4c8",
+    "3eaaef61e02cff70",
+    "3ee6cb5ee7a9a7b0",
+    "3f83798695c4641c",
+    "3fd2e757c0a29cbe",
+    "409d5f62d8fe8ac6",
+    "428e306b1efa1c04",
+    "42aeabec1bdb721f",
+    "4397f9ba9cacc9bd",
+    "441426fa61a0d85b",
+    "4666423b9331dfc4",
+    "48ffe9923f2ae14a",
+    "4924dafd79ade389",
+    "4a7a4c450449d2a8",
+    "4cafcc1309e6a1e6",
+    "4ea4cbbb59d5da86",
+    "50ee50dbfef8ebf8",
+    "57858900084ecf32",
+    "5820991e406f56bf",
+    "5829e1f13e7090f7",
+    "5aa1cbe90b04f84e",
+    "5bff977ef10c7442",
+    "5d2aefa63b923e16",
+    "5d9cfcc4edac944a",
+    "5f01de156d4f5d13",
+    "65605ebca357ed78",
+    "657adbc528774a93",
+    "6903580dc0706d10",
+    "697144ff44d29583",
+    "6a77c8a256dfd362",
+    "6e155f99dba1dc0a"
+  ],
+  "sources": {
+    "Antigravity (Fallback)": {
+      "cache_creation": 0,
+      "cache_read": 3642957,
+      "input_tokens": 97901,
+      "output_tokens": 23681,
+      "reasoning": 0
+    },
+    "Claude Code": {
+      "cache_creation": 0,
+      "cache_read": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "reasoning": 0
+    },
+    "OpenAI Codex": {
+      "cache_creation": 0,
+      "cache_read": 3478144,
+      "input_tokens": 1661938,
+      "output_tokens": 5658,
+      "reasoning": 992
+    }
+  },
+  "totals": {
+    "cache_creation": 0,
+    "cache_read": 7121101,
+    "input_tokens": 1759839,
+    "output_tokens": 29339,
+    "reasoning": 992
+  }
+}
