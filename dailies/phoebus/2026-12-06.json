@@ -9,22 +9,22 @@
     "reasoning": 0
   },
   "exact": {
-    "cache_creation": 1028384,
+    "cache_creation": 1207505,
     "cache_read": 6535672,
-    "input_tokens": 88,
-    "output_tokens": 11740,
+    "input_tokens": 90,
+    "output_tokens": 11937,
     "reasoning": 0
   },
-  "generated_at": "2026-12-06T06:01:42-05:00",
+  "generated_at": "2026-12-06T10:12:37-05:00",
   "generated_by": "claude-cli",
-  "invocations": 44,
+  "invocations": 45,
   "machine": "phoebus",
   "models": {
     "claude-opus-5-5": {
-      "cache_creation": 342087,
+      "cache_creation": 521208,
       "cache_read": 1548440,
-      "input_tokens": 22,
-      "output_tokens": 2997,
+      "input_tokens": 24,
+      "output_tokens": 3194,
       "reasoning": 0
     },
     "claude-sonnet-5-5": {
@@ -38,14 +38,14 @@
   "partial": true,
   "provider_stats": {
     "Claude Code": {
-      "cache_hit_ratio": 0.864,
-      "cache_write_tokens": 1028384,
+      "cache_hit_ratio": 0.844,
+      "cache_write_tokens": 1207505,
       "distinct_sessions": 3,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
-      "total_tokens": 7575884,
-      "uncached_input_tokens": 1028472
+      "total_tokens": 7755204,
+      "uncached_input_tokens": 1207595
     }
   },
   "schema": 3,
@@ -82,6 +82,7 @@
     "b9c2bcd1ae66172e",
     "bac466cc893f7e7a",
     "bea5dd4d71bb8150",
+    "c4853bb7306dfa2b",
     "c65ca1d0830dd1fd",
     "c663e8a27e96f050",
     "d0395e96ab60a03f",
@@ -97,18 +98,18 @@
   ],
   "sources": {
     "Claude Code": {
-      "cache_creation": 1028384,
+      "cache_creation": 1207505,
       "cache_read": 6535672,
-      "input_tokens": 88,
-      "output_tokens": 11740,
+      "input_tokens": 90,
+      "output_tokens": 11937,
       "reasoning": 0
     }
   },
   "totals": {
-    "cache_creation": 1028384,
+    "cache_creation": 1207505,
     "cache_read": 6535672,
-    "input_tokens": 88,
-    "output_tokens": 11740,
+    "input_tokens": 90,
+    "output_tokens": 11937,
     "reasoning": 0
   }
 }
