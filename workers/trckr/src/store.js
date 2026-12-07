@@ -99,8 +99,8 @@ export function createStore(db) {
       await run(
         `INSERT INTO turns (id, owner, lane, session_id, request_id, client, provider, model, at,
            input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
-           status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at, plan)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            session_id = excluded.session_id, client = excluded.client, provider = excluded.provider, model = excluded.model, at = excluded.at,
            input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, cache_read_tokens = excluded.cache_read_tokens,
@@ -108,15 +108,30 @@ export function createStore(db) {
            reasoning_tokens = excluded.reasoning_tokens, status = excluded.status, cost_nano = excluded.cost_nano,
            savings_nano = excluded.savings_nano, snapshot_id = excluded.snapshot_id, source_url = excluded.source_url,
            price_fetched_at = excluded.price_fetched_at, band_json = excluded.band_json, reason = excluded.reason,
-           received_at = excluded.received_at`,
+           received_at = excluded.received_at, plan = excluded.plan`,
         id, owner, meta.lane, meta.session_id || null, meta.request_id, meta.client || null,
         p.price?.provider || t.provider || null, t.model, t.at,
         t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_5m_tokens, t.cache_write_1h_tokens, t.reasoning_tokens,
         p.status, p.cost_nano === null ? null : Number(p.cost_nano), p.cache_savings_usd ? Math.round(p.cache_savings_usd * 1e9) : 0,
         p.price?.ref?.snapshot_id || null, p.price?.ref?.source_url || null, p.price?.ref?.fetched_at || null,
-        p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(),
+        p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(), t.plan || null,
       );
       return id;
+    },
+
+    // Turns saved while their model had no price. Legacy rows (no plan stored) from a session that
+    // also has shadow (free-plan) turns are skipped: re-pricing them without the plan could book
+    // free work as billed spend.
+    async listRepriceable(limit = 200) {
+      return all(
+        `SELECT t.* FROM turns t
+          WHERE t.status IN ('unpriced', 'quarantined')
+            AND (t.plan IS NOT NULL OR NOT EXISTS (
+                  SELECT 1 FROM turns s WHERE s.owner = t.owner AND s.lane = t.lane
+                     AND COALESCE(s.session_id, '') = COALESCE(t.session_id, '') AND s.status = 'shadow'))
+          ORDER BY t.at LIMIT ?`,
+        limit,
+      );
     },
 
     async listTurns(owner, { session_id, lane, since, until, limit = 50 } = {}) {
