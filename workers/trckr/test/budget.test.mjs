@@ -86,7 +86,7 @@ test('local watcher enforces with no cloud: ledger, signal files, and the gate t
   mkdirSync(projects, { recursive: true });
   writeFileSync(join(home, 'prices.json'), JSON.stringify({ ...board, _read: Date.now() / 1000 }));
   const rows = (n) => Array.from({ length: n }, (_, i) => JSON.stringify({ type: 'assistant', sessionId: 'local-1', requestId: `q${i}`, timestamp: '2026-11-24T06:00:00Z', message: { model: 'claude-opus-5-5', usage: { input_tokens: 112500, output_tokens: 0 } } })).join('\n');
-  const env = { ...process.env, TRCKR_HOME: home, CLAUDE_PROJECTS: join(home, 'projects'), TRCKR_URL: 'http://127.0.0.1:9', TRCKR_INGEST_KEY: '' };
+  const env = { ...process.env, TRCKR_HOME: home, CLAUDE_PROJECTS: join(home, 'projects'), TRCKR_URL: 'http://127.0.0.1:9', TRCKR_INGEST_KEY: '', TRCKR_SCOPE: 'cloud' };
   const watch = (...a) => execFileSync('python3', [new URL('../hooks/trckr_watch.py', import.meta.url).pathname, ...a], { env, encoding: 'utf8' });
   const gate = (event) => execFileSync('python3', [new URL('../hooks/trckr_budget_gate.py', import.meta.url).pathname], { env, input: JSON.stringify({ session_id: 'local-1', hook_event_name: event }), encoding: 'utf8' });
   watch('set', 'local-1', '1', '--label', 'Local lane');
@@ -117,4 +117,55 @@ test('usage totals count a session rollup only when the session has no per-turn 
   assert.equal(await total(), 4, 'rollup alone counts');
   await call('/v1/turns', [{ ...OPUS, request_id: 't1', session_id: 'mix', input_tokens: 250000 }]);
   assert.equal(await total(), 1, 'per-turn rows replace the rollup in totals');
+});
+
+test('caps on cloud only: a local plan box past its cap reads local and never stops; placeholder labels get lane + session', async () => {
+  const { call } = await setup();
+  const OPUSB = { model: 'claude-opus-5-5', provider: 'anthropic', input_tokens: 1_000_000, output_tokens: 0 };
+  await call('/v1/budget', { session_id: 'abcdef1234567890', cap_usd: 1, label: 'default-session' });
+  const r = await (await call('/v1/turns', [{ ...OPUSB, request_id: 'b1', session_id: 'abcdef1234567890', lane: 'blade1tb-claude-code', client: 'claude-code' }])).json();
+  const b = r.budget['abcdef1234567890'];
+  assert.equal(b.state, 'local');
+  assert.equal(b.stop, false);
+  assert.match(b.text, /Local plan box, no stop/);
+  const full = await (await call('/v1/budget?session_id=abcdef1234567890')).json();
+  assert.equal(full.scope, 'local');
+  assert.equal(full.label, 'blade1tb-claude-code claude-code abcdef12');
+  assert.equal(full.label_derived, true);
+
+  // The same overspend on a cloud lane still stops.
+  await call('/v1/budget', { session_id: 'cloud-x', cap_usd: 1 });
+  const c = (await (await call('/v1/turns', [{ ...OPUSB, request_id: 'c1', session_id: 'cloud-x', lane: 'duet-cloud-trckr-ext', client: 'claude-duet' }])).json()).budget['cloud-x'];
+  assert.equal(c.state, 'over');
+  assert.equal(c.stop, true);
+
+  // A free plan reads shadow spend, $0 actual, no stop.
+  await call('/v1/budget', { session_id: 'muse-1', cap_usd: 1, label: 'Muse backfill' });
+  const f = (await (await call('/v1/turns', [{ model: 'claude-opus-5-5', provider: 'anthropic', input_tokens: 1_000_000, output_tokens: 0, plan: 'meta-free', request_id: 'm1', session_id: 'muse-1', lane: 'meta-app', client: 'muse' }])).json()).budget['muse-1'];
+  assert.equal(f.state, 'free');
+  const ff = await (await call('/v1/budget?session_id=muse-1')).json();
+  assert.equal(ff.label, 'Muse backfill');
+  assert.equal(ff.actual_usd, 0);
+  assert.ok(ff.shadow_usd > 0);
+});
+
+test('local watcher on a plan box: past the cap it reads local, writes no stop signal, and names the session', async () => {
+  const { call } = await setup();
+  const board = await (await call('/v1/prices')).json();
+  const home = mkdtempSync(join(tmpdir(), 'trckr-home-'));
+  const projects = join(home, 'projects', '-p');
+  mkdirSync(projects, { recursive: true });
+  writeFileSync(join(home, 'prices.json'), JSON.stringify({ ...board, _read: Date.now() / 1000 }));
+  const rows = Array.from({ length: 3 }, (_, i) => JSON.stringify({ type: 'assistant', sessionId: 'sess-local-99', requestId: `q${i}`, timestamp: '2026-11-24T06:00:00Z', message: { model: 'claude-opus-5-5', usage: { input_tokens: 112500, output_tokens: 0 } } })).join('\n');
+  const env = { ...process.env, TRCKR_HOME: home, CLAUDE_PROJECTS: join(home, 'projects'), TRCKR_URL: 'http://127.0.0.1:9', TRCKR_INGEST_KEY: '', TRCKR_LANE: 'blade1tb-claude-code', TRCKR_SCOPE: '' };
+  const watch = (...a) => execFileSync('python3', [new URL('../hooks/trckr_watch.py', import.meta.url).pathname, ...a], { env, encoding: 'utf8' });
+  const gate = (event) => execFileSync('python3', [new URL('../hooks/trckr_budget_gate.py', import.meta.url).pathname], { env, input: JSON.stringify({ session_id: 'sess-local-99', hook_event_name: event }), encoding: 'utf8' });
+  watch('set', 'default', '1', '--label', 'default-session');
+  writeFileSync(join(projects, 's.jsonl'), rows);
+  watch('status');
+  const e = JSON.parse(readFileSync(join(home, 'ledger.json'), 'utf8')).sessions['sess-local-99'];
+  assert.equal(e.state, 'local');
+  assert.equal(e.label, 'blade1tb-claude-code sess-loc');
+  assert.ok(!existsSync(join(home, 'signals', 'sess-local-99.over')));
+  assert.equal(gate('PreToolUse').trim(), '');
 });

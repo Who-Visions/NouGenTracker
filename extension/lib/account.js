@@ -90,10 +90,16 @@
       for (const r of rows || []) { read += r.cache_read || 0; prompt += (r.input || 0) + (r.cache_read || 0) + (r.cache_write || 0); }
       return prompt ? read / prompt : null;
     };
+    // Billed dollars vs a free plan's shadow price (list rate on a $0 plan), summed from the rows.
+    const split = (rows) => {
+      let actual = 0, shadow = 0;
+      for (const r of rows || []) { const sh = r.shadow_cost_usd || 0; shadow += sh; actual += r.actual_cost_usd ?? ((r.cost_usd || 0) - sh); }
+      return { actual_cost_usd: actual, shadow_cost_usd: shadow };
+    };
     const all = budgets.budgets || [];
     return {
       at: now.toISOString(),
-      today: { ...today.totals, cache_rate: hit(today.rows), models: (today.rows || []).slice(0, 4), more_models: (today.rows || []).slice(4).length },
+      today: { ...today.totals, ...split(today.rows), cache_rate: hit(today.rows), models: (today.rows || []).slice(0, 4), more_models: (today.rows || []).slice(4).length },
       week: { ...week.totals, cache_rate: hit(week.rows), days: week.rows || [] },
       budgets: all.slice(0, 6),
       budget_count: all.length,

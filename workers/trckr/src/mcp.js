@@ -257,7 +257,7 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const rows = await store.listBudgets(tenant, { active: !a.include_closed });
       const list = [];
       for (const r of rows) list.push(await budgets.evaluate(tenant, r.session_id));
-      const rank = { over: 0, warn: 1, ok: 2, closed: 3 };
+      const rank = { over: 0, warn: 1, ok: 2, local: 3, free: 4, closed: 5 };
       list.sort((x, y) => rank[x.state] - rank[y.state] || y.pct - x.pct);
       if (!list.length) return ok('No open budgets.', { budgets: [] });
       return ok(list.map((b) => `${b.state.toUpperCase()}  ${b.label || b.session_id}: ${budgetText(b).replace(/^[^.]*\. /, '')}`).join('\n'), { budgets: list });
@@ -276,7 +276,7 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const group_by = a.group_by || 'model';
       const since = sinceFrom(a, 7);
       const rows = await store.usage(tenant, { group_by, since, until: a.until, lane: a.lane, session_id: a.session_id });
-      const total = rows.reduce((s, x) => ({ turns: s.turns + x.turns, cost_usd: s.cost_usd + x.cost_usd, tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd }), { turns: 0, cost_usd: 0, tokens: 0, saved: 0 });
+      const total = rows.reduce((s, x) => ({ turns: s.turns + x.turns, cost_usd: s.cost_usd + x.cost_usd, actual_cost_usd: s.actual_cost_usd + (x.actual_cost_usd ?? x.cost_usd), shadow_cost_usd: s.shadow_cost_usd + (x.shadow_cost_usd || 0), tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd }), { turns: 0, cost_usd: 0, actual_cost_usd: 0, shadow_cost_usd: 0, tokens: 0, saved: 0 });
       const lines = [`${total.turns} turns, ${usd(Math.round(total.cost_usd * 1e9) / 1e9)}, ${n(total.tokens)} tokens since ${since ? eastern(since) : 'the start'}. Cache saved ${usd(total.saved)}.`];
       for (const x of rows.slice(0, 40)) lines.push(`  ${x.key}: ${usd(x.cost_usd)}, ${x.turns} turns, ${n(x.total_tokens)} tokens, hit ${x.cache_hit_rate === null ? 'n/a' : `${(x.cache_hit_rate * 100).toFixed(1)}%`}${x.unpriced ? `, ${x.unpriced} unpriced` : ''}${x.local ? `, ${x.local} local` : ''}`);
       return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, totals: total, rows });

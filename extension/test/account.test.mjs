@@ -44,12 +44,18 @@ test('Connect Trckr signs in with PKCE and reads live spend, cache rate and budg
   await A.callTool(BASE, tok.access_token, 'trckr_budget_set', { session_id: 'blade-1', cap_usd: 1, label: 'Blade build' }, f);
   await A.callTool(BASE, tok.access_token, 'trckr_record_turn', { model: 'claude-opus-5-5', provider: 'anthropic', lane: 'blade', request_id: 'r1', session_id: 'blade-1', at: now.toISOString(), input_tokens: 2000, cache_read_tokens: 98000, output_tokens: 1000 }, f);
 
+  // A free-plan turn (Muse on meta-free) is list price as shadow, $0 billed.
+  await A.callTool(BASE, tok.access_token, 'trckr_record_turn', { model: 'claude-opus-5-5', provider: 'anthropic', lane: 'meta-app', client: 'muse', plan: 'meta-free', request_id: 'm1', session_id: 'muse-1', at: now.toISOString(), input_tokens: 100000, output_tokens: 0 }, f);
+
   const s = await A.snapshot(BASE, tok.access_token, f, now);
-  assert.equal(s.today.turns, 1);
+  assert.equal(s.today.turns, 2);
+  assert.equal(Math.round(s.today.shadow_cost_usd * 1e6), 400000);
+  assert.equal(Math.round(s.today.actual_cost_usd * 1e6), 47600);
   // 2,000 x $4 + 98,000 x $0.20 + 1,000 x $20 per million = $0.008 + $0.0196 + $0.02
-  assert.equal(Math.round(s.today.cost_usd * 1e6), 47600);
-  assert.equal(s.today.cache_rate, 98000 / 100000);
+  assert.equal(Math.round(s.today.cost_usd * 1e6), 447600);
+  assert.equal(s.today.cache_rate, 98000 / 200000);
   assert.equal(s.today.models[0].key, 'claude-opus-5-5');
+  assert.equal(s.budgets[0].scope, 'cloud');
   assert.equal(s.budgets[0].session_id, 'blade-1');
   assert.equal(s.budgets[0].label, 'Blade build');
   assert.ok(s.week.cost_usd >= s.today.cost_usd);

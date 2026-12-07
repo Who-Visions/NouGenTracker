@@ -215,6 +215,27 @@ export function createStore(db) {
       return { spent_nano: Math.max(Number(row?.turn_nano || 0), Number(row?.rollup_nano || 0)), unpriced: Number(row?.unpriced || 0), turns: Number(row?.turns || 0), last_at: row?.last_at || null };
     },
 
+    // Who spent it: the session's lanes and clients (busiest first), how many rows ran on a local
+    // runtime ($0) and how much was shadow (a free plan's list price, not a bill). Budgets use it to
+    // name a session that has no real label and to tell local plan boxes from cloud spend.
+    async sessionMeta(owner, session_id) {
+      const rows = await all(
+        `SELECT lane, client, COUNT(*) AS n,
+                COALESCE(SUM(CASE WHEN status = 'local' THEN 1 ELSE 0 END), 0) AS local_n,
+                COALESCE(SUM(CASE WHEN status = 'shadow' THEN 1 ELSE 0 END), 0) AS shadow_n,
+                COALESCE(SUM(CASE WHEN status = 'shadow' THEN cost_nano ELSE 0 END), 0) AS shadow_nano
+           FROM turns WHERE owner = ? AND session_id = ? GROUP BY lane, client ORDER BY n DESC, lane`,
+        owner, session_id,
+      );
+      const sum = (k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+      return {
+        lane: rows[0]?.lane || null,
+        client: rows[0]?.client || null,
+        lanes: [...new Set(rows.map((r) => r.lane))],
+        turns: sum('n'), local_turns: sum('local_n'), shadow_turns: sum('shadow_n'), shadow_nano: sum('shadow_nano'),
+      };
+    },
+
     async getBudget(owner, session_id) {
       return first('SELECT * FROM budgets WHERE owner = ? AND session_id = ?', owner, session_id);
     },

@@ -12,10 +12,10 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let turns = [];
 
-  const badge = { over: 'bad', warn: 'warn', ok: 'good', closed: '' };
+  const badge = { over: 'bad', warn: 'warn', ok: 'good', local: 'muted', free: 'muted', closed: '' };
   // Many budgets share a label, so every row also shows the end of its session id.
   const shortId = (id) => (String(id).length > 18 ? `…${String(id).slice(-12)}` : String(id));
-  const budgetName = (b) => (b.label && b.label !== b.session_id
+  const budgetName = (b) => (b.label_derived ? esc(b.label) : b.label && b.label !== b.session_id
     ? `${esc(b.label)}<span class="sid">${esc(shortId(b.session_id))}</span>`
     : esc(shortId(b.session_id)));
   const more = (n, what) => (n > 0 ? `<div class="muted">+ ${n} more ${what}${n === 1 ? '' : 's'}</div>` : '');
@@ -31,10 +31,10 @@
     const daysBack = s.week.days.slice().sort((x, y) => String(y.key).localeCompare(String(x.key)));
     const yesterday = daysBack[1] ? daysBack[1].cost_usd : null;
     $('acctAt').textContent = `read ${new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-    const bud = s.budgets.length ? '<table>' + s.budgets.map((b) => `<tr><td title="${esc(b.session_id)}">${budgetName(b)}</td><td class="${badge[b.state] || ''}">${esc(b.state)}</td><td>${P.fmtUsd(b.spent_usd)} / ${P.fmtUsd(b.cap_usd)}</td><td class="${badge[b.state] || ''}">${b.pct}%</td></tr>`).join('') + '</table>' + more((s.budget_count || s.budgets.length) - s.budgets.length, 'budget') : '<div class="muted">No open budgets.</div>';
+    const bud = s.budgets.length ? '<table>' + s.budgets.map((b) => `<tr><td title="${esc(b.session_id)}">${budgetName(b)}</td><td class="${badge[b.state] || ''}">${esc(b.state)}</td><td>${P.fmtUsd(b.spent_usd)} / ${P.fmtUsd(b.cap_usd)}</td><td class="${badge[b.state] || ''}">${b.state === 'local' || b.state === 'free' ? 'no stop' : b.pct + '%'}</td></tr>`).join('') + '</table>' + more((s.budget_count || s.budgets.length) - s.budgets.length, 'budget') : '<div class="muted">No open budgets.</div>';
     const models = s.today.models.length ? '<table>' + s.today.models.map((m) => `<tr><td>${esc(m.key)}</td><td class="gold">${P.fmtUsd(m.cost_usd)}</td><td>${m.turns} turns</td><td class="${T.cacheTone(m.cache_hit_rate)}">${pct(m.cache_hit_rate)}</td></tr>`).join('') + '</table>' + more(s.today.more_models, 'model') : '';
     $('acctBody').innerHTML = `<div class="tiles">
-      <div class="tile"><span>Today (Eastern)</span><b class="${T.spendTone(s.today.cost_usd, yesterday) || 'gold'}">${P.fmtUsd(s.today.cost_usd || 0)}</b><span>${(s.today.turns || 0).toLocaleString('en-US')} turns</span></div>
+      <div class="tile"><span>Today (Eastern)</span><b class="${T.spendTone(s.today.cost_usd, yesterday) || 'gold'}">${P.fmtUsd(s.today.cost_usd || 0)}</b><span>${s.today.shadow_cost_usd ? `${P.fmtUsd(s.today.actual_cost_usd || 0)} billed, ${P.fmtUsd(s.today.shadow_cost_usd)} shadow` : `${(s.today.turns || 0).toLocaleString('en-US')} turns`}</span></div>
       <div class="tile"><span>Cache rate today</span><b class="${T.cacheTone(s.today.cache_rate)}">${pct(s.today.cache_rate)}</b><span>saved ${P.fmtUsd(s.today.saved || 0)}</span></div>
       <div class="tile"><span>Last 7 days</span><b class="gold">${P.fmtUsd(s.week.cost_usd || 0)}</b><span>cache ${pct(s.week.cache_rate)}</span></div>
     </div>${models}<h2 style="margin-top:8px">Budgets${s.budgets_over ? ` <span class="bad">${s.budgets_over} over</span>` : ''}</h2>${bud}
