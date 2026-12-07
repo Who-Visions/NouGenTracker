@@ -92,8 +92,13 @@ def read_new(path, offset):
     return rows, offset + end + 1
 
 
-def turns_from_transcript(path, session_id, lane, offset=0):
-    """Turns found after `offset`, de-duplicated by request id (last usage wins)."""
+def turns_from_transcript(path, session_id, lane):
+    """All turns in a transcript, de-duplicated by request id (last usage wins)."""
+    return new_turns(path, session_id, lane, 0)[0]
+
+
+def new_turns(path, session_id, lane, offset):
+    """Turns found after byte `offset`, plus the offset to resume from next time."""
     rows, new_offset = read_new(Path(path), offset)
     by_request = {}
     for row in rows:
@@ -174,7 +179,7 @@ def run(hook, key, now=time.monotonic):
 
     pending, read_to = [], {}
     for path in transcripts(transcript):
-        turns, read_to[str(path)] = turns_from_transcript(path, session_id, lane, offsets.get(str(path), 0))
+        turns, read_to[str(path)] = new_turns(path, session_id, lane, offsets.get(str(path), 0))
         pending += [t for t in turns if t["request_id"] not in sent]
     # Backlog left by an earlier run (budget hit, outage, or a rejected turn): it goes first.
     queue_file = STATE / f"{session_id}.queue.json"

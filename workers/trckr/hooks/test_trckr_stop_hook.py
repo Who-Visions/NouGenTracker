@@ -6,7 +6,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -44,7 +44,10 @@ def row(rid, model="claude-opus-5-5", cache_read=100):
 class HookTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.srv = HTTPServer(("127.0.0.1", 0), Fake)
+        for v in ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"):
+            os.environ.pop(v, None)
+        os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
     @classmethod
@@ -64,12 +67,16 @@ class HookTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def hook_log(self):
+        p = Path(os.environ["TRCKR_STATE_DIR"]) / "trckr_hook.log"
+        return p.read_text() if p.exists() else ""
+
     def sent_ids(self):
         return [t["request_id"] for c in Fake.calls for t in c]
 
     def test_dedupes_repeated_blocks_and_batches(self):
         self.tx.write_text("".join(row(f"r{i}") + row(f"r{i}", cache_read=999) for i in range(45)))
-        self.assertEqual(self.h.run(self.hook, "k"), 45)
+        self.assertEqual(self.h.run(self.hook, "k"), 45, self.hook_log())
         self.assertEqual([len(c) for c in Fake.calls], [20, 20, 5])
         self.assertEqual(Fake.calls[0][0]["cache_read_tokens"], 999)  # last usage wins
         self.assertEqual(Fake.calls[0][0]["cache_write_1h_tokens"], 7)
