@@ -17,13 +17,18 @@ HERE = Path(__file__).parent
 
 
 class Fake(BaseHTTPRequestHandler):
-    calls, reject, fail = [], set(), [0]
+    calls, reject, fail, poison = [], set(), [0], set()
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         if Fake.fail[0]:
             Fake.fail[0] -= 1
             self.send_response(503)
+            self.end_headers()
+            return
+        if any(t["request_id"] in Fake.poison for t in body["turns"]):
+            self.send_response(400)
+            self.send_header("content-length", "0")
             self.end_headers()
             return
         Fake.calls.append(body["turns"])
@@ -65,7 +70,7 @@ class HookTest(unittest.TestCase):
         sys.path.insert(0, str(HERE))
         self.h = importlib.reload(importlib.import_module("trckr_stop_hook"))
         urllib.request.urlopen = REAL_URLOPEN
-        Fake.calls.clear(); Fake.reject.clear(); Fake.fail[0] = 0
+        Fake.calls.clear(); Fake.reject.clear(); Fake.poison.clear(); Fake.fail[0] = 0
         self.tx = d / "s1.jsonl"
         self.hook = {"session_id": "s1", "transcript_path": str(self.tx)}
 
@@ -138,6 +143,41 @@ class HookTest(unittest.TestCase):
         (sub / "agent-1.jsonl").write_text(row("sub"))
         self.h.run(self.hook, "k")
         self.assertEqual(sorted(self.sent_ids()), ["main", "sub"])
+
+    def test_poison_batch_does_not_block_later_turns(self):
+        os.environ["TRCKR_BATCH"] = "1"
+        self.h = importlib.reload(self.h)
+        try:
+            self.tx.write_text(row("bad") + row("good"))
+            Fake.poison.add("bad")
+            for _ in range(3):
+                self.h.run(self.hook, "k")
+            with self.tx.open("a") as fh:
+                fh.write(row("later"))
+            self.h.run(self.hook, "k")
+            self.assertEqual(self.sent_ids(), ["good", "later"])
+            self.assertIn("dropping bad", self.hook_log())
+        finally:
+            os.environ.pop("TRCKR_BATCH")
+
+    def test_overlapping_run_backs_off_without_losing_turns(self):
+        self.tx.write_text(row("a"))
+        lock = Path(os.environ["TRCKR_STATE_DIR"]) / "s1.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("1")
+        self.assertEqual(self.h.run(self.hook, "k"), 0)
+        lock.unlink()
+        self.assertEqual(self.h.run(self.hook, "k"), 1)
+
+    def test_stale_lock_is_taken_over(self):
+        self.tx.write_text(row("a"))
+        lock = Path(os.environ["TRCKR_STATE_DIR"]) / "s1.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("1")
+        old = lock.stat().st_mtime - 999
+        os.utime(lock, (old, old))
+        self.assertEqual(self.h.run(self.hook, "k"), 1)
+        self.assertFalse(lock.exists())
 
     def test_truncated_file_rereads(self):
         self.tx.write_text(row("a") + row("b"))

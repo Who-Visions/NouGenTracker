@@ -39,6 +39,10 @@ BATCH = int(os.environ.get("TRCKR_BATCH", "20"))
 REQUEST_TIMEOUT_S = float(os.environ.get("TRCKR_TIMEOUT_S", "30"))
 BUDGET_S = float(os.environ.get("TRCKR_BUDGET_S", "45"))
 TRANSIENT = {408, 425, 429, 500, 502, 503, 504}
+# A batch the server cannot accept as sent: charge it to its turns (3 tries) so it cannot block
+# every later turn. 401/403 are not here: a bad key fails every batch, so those turns stay queued.
+POISON = {400, 413, 422}
+LOCK_STALE_S = 180
 
 
 def turn_from_row(row, session_id, lane):
@@ -165,6 +169,26 @@ def load_json(path, default):
 
 
 def run(hook, key, now=time.monotonic):
+    """One locked pass per session. With async hooks two Stops can overlap; the second one
+    exits at once (its turns are not yet past the saved offset, so the next run sends them)."""
+    session_id = hook.get("session_id") or "unknown"
+    STATE.mkdir(parents=True, exist_ok=True)
+    lock = STATE / f"{session_id}.lock"
+    try:
+        if lock.exists() and time.time() - lock.stat().st_mtime > LOCK_STALE_S:
+            lock.unlink(missing_ok=True)  # a crashed run left it behind
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return 0
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return _run(hook, key, now)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _run(hook, key, now):
     deadline = now() + BUDGET_S
     session_id = hook.get("session_id") or "unknown"
     transcript = hook.get("transcript_path")
@@ -192,6 +216,14 @@ def run(hook, key, now=time.monotonic):
         batch, remaining = remaining[:BATCH], remaining[BATCH:]
         try:
             ok = post_with_retry(batch, key, deadline)
+        except urllib.error.HTTPError as e:
+            if e.code not in POISON:
+                log(f"post failed (HTTP {e.code}); {len(batch) + len(remaining)} turn(s) queued")
+                remaining = batch + remaining
+                break
+            # The server refused this batch's content; count it against these turns, not the queue.
+            log(f"HTTP {e.code} for a batch of {len(batch)}; retrying those turns individually later")
+            ok = set()
         except Exception as e:  # noqa: BLE001 - never fail the session
             log(f"post failed ({type(e).__name__}: {e}); {len(batch) + len(remaining)} turn(s) queued")
             remaining = batch + remaining
