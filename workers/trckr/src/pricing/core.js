@@ -28,7 +28,9 @@ export function normalizeModel(raw) {
 export function modelCandidates(raw) {
   const exact = normalizeModel(raw);
   const out = [exact];
-  const noPrefix = exact.includes('/') ? exact.split('/').pop() : exact;
+  const bare = exact.includes('/') ? exact.split('/').pop() : exact;
+  // The Python tracker's catalog also spells the vendor with a hyphen: "meta-muse-spark".
+  const noPrefix = bare.replace(/^meta-(?=muse-spark)/, '');
   out.push(noPrefix);
   const noDate = noPrefix.replace(/-(?:20\d{6}|\d{4}-\d{2}-\d{2})$/, '');
   out.push(noDate);
