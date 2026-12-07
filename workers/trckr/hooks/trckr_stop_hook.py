@@ -14,10 +14,14 @@ import json
 import os
 import socket
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
 URL = os.environ.get("TRCKR_URL", "https://trckr.nougenai.com").rstrip("/") + "/v1/turns"
+BATCH = 25
+TIMEOUT_S = 20
+BUDGET_S = 45
 STATE = Path(os.environ.get("TRCKR_STATE_DIR", Path.home() / ".claude" / "trckr"))
 
 
@@ -73,17 +77,23 @@ def main():
     new = [t for t in turns_from_transcript(transcript, session_id, lane) if t["request_id"] not in sent]
     if not new:
         return
-    for i in range(0, len(new), 200):
-        batch = new[i : i + 200]
+    # /v1/turns prices and stores each turn (~0.1 s each), so a 200-turn batch after a gap took
+    # ~20 s and always hit the old 5 s timeout, silently. Small batches, a real timeout, and an
+    # overall budget well inside Claude Code's hook limit; what is left goes on the next Stop.
+    deadline = time.monotonic() + BUDGET_S
+    for i in range(0, len(new), BATCH):
+        if time.monotonic() > deadline:
+            return
+        batch = new[i : i + BATCH]
         req = urllib.request.Request(
             URL,
             data=json.dumps({"turns": batch}).encode(),
             headers={"authorization": f"Bearer {key}", "content-type": "application/json", "user-agent": "trckr-stop-hook/1"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
             if resp.status != 200:
-                return
+                raise RuntimeError(f"/v1/turns answered {resp.status}")
         with sent_file.open("a") as fh:
             fh.write("".join(t["request_id"] + "\n" for t in batch))
 
@@ -91,6 +101,11 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        pass
+    except Exception as exc:  # never block the session, but leave a trace instead of reporting zero
+        try:
+            STATE.mkdir(parents=True, exist_ok=True)
+            with (STATE / "errors.log").open("a") as fh:
+                fh.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {type(exc).__name__}: {exc}\n")
+        except OSError:
+            pass
     sys.exit(0)
