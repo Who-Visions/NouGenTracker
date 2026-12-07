@@ -37,6 +37,14 @@ function cleanRow(t) {
   return row;
 }
 
+// Per-chat bookkeeping the content script keeps (chat id and reply times). Drop records last
+// touched before `before`, or all of them when no cutoff is given.
+async function dropSeen(before) {
+  const all = await chrome.storage.local.get(null);
+  const old = Object.keys(all).filter((k) => k.startsWith('seen:') && (!before || !(all[k].touched >= before)));
+  if (old.length) await chrome.storage.local.remove(old);
+}
+
 async function addTurns(turns) {
   turns = (turns || []).map(cleanRow).filter(Boolean);
   if (!turns.length) return;
@@ -45,6 +53,7 @@ async function addTurns(turns) {
   for (const t of turns) ledger[t.key] = t; // idempotent by host|session|index
   for (const [k, t] of Object.entries(ledger)) if (t.at < cutoff) delete ledger[k];
   await chrome.storage.local.set({ ledger });
+  await dropSeen(cutoff);
   const { settings = {} } = await chrome.storage.local.get('settings');
   if (settings.upload && settings.ingest_key && settings.ingest_key.startsWith('trk_')) upload(turns, settings).catch(() => {});
 }
@@ -75,7 +84,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       const { ledger = {} } = await chrome.storage.local.get('ledger');
       return reply({ turns: Object.values(ledger) });
     }
-    if (msg.type === 'clear') { await chrome.storage.local.remove('ledger'); return reply({ ok: true }); }
+    if (msg.type === 'clear') { await chrome.storage.local.remove('ledger'); await dropSeen(); return reply({ ok: true }); }
     reply(null);
   })();
   return true;

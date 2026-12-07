@@ -31,3 +31,31 @@ test('ledger rows keep only numbers and identifiers; any text a caller adds is d
   assert.equal(cleanRow({ ...row, at: 'yesterday' }), null);
   assert.equal(cleanRow({ ...row, price_source: 'javascript:alert(1)' }).price_source, null);
 });
+
+// background.js with an in-memory chrome.storage.local, driven through its message listener.
+function runBackground(store) {
+  let listener;
+  const local = {
+    async get(k) { return k === null ? { ...store } : k in store ? { [k]: store[k] } : {}; },
+    async set(o) { Object.assign(store, o); },
+    async remove(k) { for (const key of [].concat(k)) delete store[key]; },
+  };
+  const chrome = { runtime: { onMessage: { addListener(f) { listener = f; } }, onInstalled: { addListener() {} } }, storage: { local } };
+  vm.runInNewContext(readFileSync(new URL('../background.js', import.meta.url), 'utf8'), { chrome, importScripts() {}, fetch() {}, Date, Number, Object, console });
+  return (msg) => new Promise((res) => listener(msg, null, res));
+}
+
+test('chat records age out with the ledger, and Clear removes them all but keeps settings', async () => {
+  const now = new Date().toISOString();
+  const store = {
+    settings: { theme: 'trckr' },
+    'seen:claude.ai:old': { touched: '2000-01-01T00:00:00.000Z' },
+    'seen:claude.ai:new': { touched: now },
+  };
+  const send = runBackground(store);
+  await send({ type: 'turns', turns: [{ key: 'claude.ai|new|0', at: now }] });
+  assert.equal(store['seen:claude.ai:old'], undefined);
+  assert.ok(store['seen:claude.ai:new']);
+  await send({ type: 'clear' });
+  assert.deepEqual(Object.keys(store), ['settings']);
+});
