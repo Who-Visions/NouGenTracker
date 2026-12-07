@@ -93,7 +93,8 @@ export async function resolvePrice(store, turn) {
     if (!snap) continue;
     let model = findModel(snap, t.model);
     if (!model) {
-      // The page read at the turn's time predates this model; the first read that lists it is the honest rate.
+      // The page read at the turn's time predates this model; fall back to the newest read. If the price moved between the
+      // read that first listed the model and the newest one, the turn is billed at the newer rate.
       const later = await store.latestSnapshot(source);
       const m = later && later.snapshot_id !== snap.snapshot_id ? findModel(later, t.model) : null;
       if (!m) continue;
