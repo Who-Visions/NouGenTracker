@@ -64,7 +64,7 @@
       row('cache (session)', pct(sum.session_cache_rate), T.cacheTone(sum.session_cache_rate)),
       row('tokens', sum.tokens.toLocaleString('en-US')),
       `<div class="note"><span class="est">estimated</span> ${esc(adapter.app)} shows no usage, so tokens are measured from the text${
-        resolved ? `; priced at ${esc(resolved.model.provider)} list rates read ${esc(new Date(resolved.model.fetched_at || Date.now()).toLocaleString())}` : prices ? '; no Trckr price matches this model label' : '; Trckr prices not loaded yet'
+        resolved ? `; priced at ${esc(resolved.model.provider)} list rates${resolved.model.checked_at ? `, last checked ${esc(new Date(resolved.model.checked_at).toLocaleString())}` : ''}` : prices ? '; no Trckr price matches this model label' : '; Trckr prices not loaded yet'
       }.</div>`,
     ].join('');
   }
@@ -128,7 +128,7 @@
         session: `${adapter.app}:${session}`, provider: adapter.provider, model_label: label ? label.replace(/[^\w .:+-]/g, '').slice(0, 40) : null, model: resolved ? resolved.model.model : null,
         input_tokens: t.input_tokens, cache_read_tokens: t.cache_read_tokens, cache_write_5m_tokens: t.cache_write_5m_tokens,
         cache_write_1h_tokens: 0, output_tokens: t.output_tokens, cost_nano: t.cost_nano, estimated: true,
-        price_source: resolved ? resolved.model.source_url : null, price_read_at: resolved ? resolved.model.fetched_at : null,
+        price_source: resolved ? resolved.model.source_url : null, price_read_at: resolved ? resolved.model.checked_at : null,
       });
     });
     if (fresh.length) { changed = true; send({ type: 'turns', turns: fresh }); }

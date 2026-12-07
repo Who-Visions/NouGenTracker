@@ -84,7 +84,7 @@
   function flatten(prices) {
     const out = [];
     for (const p of (prices && prices.providers) || []) {
-      for (const m of p.models || []) out.push({ ...m, provider: m.provider || p.provider, source_url: p.source_url || null, fetched_at: p.fetched_at || null });
+      for (const m of p.models || []) out.push({ ...m, provider: m.provider || p.provider, source_url: p.source_url || null, fetched_at: p.fetched_at || null, checked_at: p.last_seen_at || p.fetched_at || null });
     }
     return out;
   }

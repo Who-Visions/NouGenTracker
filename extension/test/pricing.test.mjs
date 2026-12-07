@@ -122,3 +122,12 @@ test('prompt-size tiers and dated bands apply per turn', () => {
   assert.equal(P.pickBand(dated, { at: '2026-11-30T23:00:00Z' }).input, 1);
   assert.equal(P.pickBand(dated, { at: '2026-12-01T00:00:00Z' }).input, 3);
 });
+
+test('a price carries when it was last checked, not only when it last changed', () => {
+  const [seen, unseen] = P.flatten({ providers: [
+    { provider: 'a', fetched_at: '2026-12-03T00:00:00Z', last_seen_at: '2026-12-07T00:00:00Z', models: [{ model: 'x' }] },
+    { provider: 'b', fetched_at: '2026-12-04T00:00:00Z', models: [{ model: 'y' }] },
+  ] });
+  assert.equal(seen.checked_at, '2026-12-07T00:00:00Z');
+  assert.equal(unseen.checked_at, '2026-12-04T00:00:00Z');
+});
