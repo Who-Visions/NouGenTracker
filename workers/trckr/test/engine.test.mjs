@@ -99,3 +99,24 @@ test('an unreadable turn time is a clear error, not a RangeError, and one bad tu
   assert.throws(() => normalizeTurn({ model: 'm', at: 'yesterday-ish' }), { name: 'TypeError', message: /at is not a valid date/ });
   assert.ok(normalizeTurn({ model: 'm' }).at);
 });
+
+test('a reasoning-effort suffix prices at the base model, and an unknown model still stays unpriced', async () => {
+  const store = await loaded();
+  const base = { provider: 'google', at: '2026-11-24T04:00:00Z', input_tokens: 1000, output_tokens: 1000 };
+  const plain = await priceTurn(store, { ...base, model: 'gemini-2.5-flash' });
+  const effort = await priceTurn(store, { ...base, model: 'gemini-2.5-flash-low' });
+  assert.equal(plain.status, 'priced');
+  assert.equal(effort.status, 'priced');
+  assert.equal(effort.cost_nano, plain.cost_nano);
+  assert.notEqual((await priceTurn(store, { ...base, model: 'gemini-nonexistent-high' })).status, 'priced');
+});
+
+test('an id logged without ":free" resolves to the free listing only when no paid one exists', async () => {
+  const { findModel } = await import('../src/engine.js');
+  const free = { model: 'nvidia/nemotron-x:free', bands: [] };
+  assert.equal(findModel({ models: [free] }, 'nvidia/nemotron-x'), free);
+  const paid = { model: 'nvidia/nemotron-x', bands: [] };
+  assert.equal(findModel({ models: [free, paid] }, 'nvidia/nemotron-x'), paid);
+  const otherPaid = { model: 'nvidia/nemotron-x:nitro', bands: [] };
+  assert.equal(findModel({ models: [free, otherPaid] }, 'nvidia/nemotron-x'), null);
+});

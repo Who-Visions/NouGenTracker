@@ -13,6 +13,7 @@ test('model ids normalize the way clients report them', () => {
   assert.equal(normalizeModel('Claude Opus 5.5'), 'claude-opus-5-5');
   assert.equal(normalizeModel('models/gemini-2.5-pro'), 'gemini-2-5-pro');
   assert.deepEqual(modelCandidates('anthropic/claude-sonnet-4-5-20250929'), ['anthropic/claude-sonnet-4-5-20250929', 'claude-sonnet-4-5-20250929', 'claude-sonnet-4-5']);
+  assert.deepEqual(modelCandidates('gemini-4-neon-low'), ['gemini-4-neon-low', 'gemini-4-neon']);
 });
 
 test('money math is exact (nano-USD, half-even)', () => {
