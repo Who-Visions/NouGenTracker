@@ -2,6 +2,9 @@
   'use strict';
   const P = self.NouGenTrckrPricing;
   const R = self.NouGenTrckrRollup;
+  const T = self.NouGenTrckrThemes;
+  const applyTheme = (name) => document.documentElement.setAttribute('style', T.cssVars(name));
+  applyTheme(T.DEFAULT);
   const $ = (id) => document.getElementById(id);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, res));
@@ -15,7 +18,7 @@
     const cur = R.current(turns, new Date().toISOString(), tz);
     $('now').innerHTML = '<tr><th></th><th>cost</th><th>tokens</th><th>cache</th><th>turns</th></tr>' + R.PERIODS.map((p) => {
       const r = cur[p];
-      return `<tr><td>this ${p}</td><td>${cost(r)}</td><td>${r.tokens.toLocaleString('en-US')}</td><td>${pct(r.cache_rate)}</td><td>${r.turns}</td></tr>`;
+      return `<tr><td>this ${p}</td><td class="gold">${cost(r)}</td><td>${r.tokens.toLocaleString('en-US')}</td><td class="${T.cacheTone(r.cache_rate)}">${pct(r.cache_rate)}</td><td>${r.turns}</td></tr>`;
     }).join('');
   }
 
@@ -28,7 +31,7 @@
       return `${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ${s.split(':')[0]}`;
     };
     $('roll').innerHTML = '<tr><th></th><th>cost</th><th>tokens</th><th>cache</th><th>turns</th></tr>' + (rows.length
-      ? rows.map((r) => `<tr><td title="${esc(r.key)}">${esc(name(r))}</td><td>${cost(r)}</td><td>${r.tokens.toLocaleString('en-US')}</td><td>${pct(r.cache_rate)}</td><td>${r.turns}</td></tr>`).join('')
+      ? rows.map((r, i) => `<tr><td title="${esc(r.key)}">${esc(name(r))}</td><td class="${period === 'session' || period === 'turn' ? '' : T.spendTone(r.cost_usd, rows[i + 1] ? rows[i + 1].cost_usd : null)}">${cost(r)}</td><td>${r.tokens.toLocaleString('en-US')}</td><td class="${T.cacheTone(r.cache_rate)}">${pct(r.cache_rate)}</td><td>${r.turns}</td></tr>`).join('')
       : '<tr><td class="muted" colspan="5">No turns yet. Open Claude, ChatGPT or Gemini and chat.</td></tr>');
   }
 
@@ -38,6 +41,9 @@
     drawNow();
     drawRoll();
     const { settings = {}, prices } = await chrome.storage.local.get(['settings', 'prices']);
+    $('theme').innerHTML = Object.entries(T.THEMES).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('');
+    $('theme').value = T.THEMES[settings.theme] ? settings.theme : T.DEFAULT;
+    applyTheme($('theme').value);
     $('overlay').checked = settings.overlay !== false;
     $('ttl').value = settings.ttl_minutes || 5;
     $('upload').checked = !!settings.upload;
@@ -48,7 +54,7 @@
 
   async function save() {
     const { settings = {} } = await chrome.storage.local.get('settings');
-    await chrome.storage.local.set({ settings: { ...settings, overlay: $('overlay').checked, ttl_minutes: Math.max(1, Math.min(120, +$('ttl').value || 5)), upload: $('upload').checked, ingest_key: $('key').value.trim() } });
+    await chrome.storage.local.set({ settings: { ...settings, theme: $('theme').value, overlay: $('overlay').checked, ttl_minutes: Math.max(1, Math.min(120, +$('ttl').value || 5)), upload: $('upload').checked, ingest_key: $('key').value.trim() } });
   }
 
   function csv() {
@@ -62,7 +68,8 @@
   }
 
   $('period').addEventListener('change', drawRoll);
-  ['overlay', 'ttl', 'upload', 'key'].forEach((id) => $(id).addEventListener('change', save));
+  $('theme').addEventListener('change', () => applyTheme($('theme').value));
+  ['theme', 'overlay', 'ttl', 'upload', 'key'].forEach((id) => $(id).addEventListener('change', save));
   $('refresh').addEventListener('click', async () => { await send({ type: 'prices', force: true }); load(); });
   $('csv').addEventListener('click', csv);
   $('clear').addEventListener('click', async () => { await send({ type: 'clear' }); load(); });

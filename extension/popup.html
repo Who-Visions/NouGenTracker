@@ -1,19 +1,22 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>NouGen Trckr</title>
 <style>
-  body{margin:0;width:380px;font:12px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0e0e12;color:#e8e8ee}
-  header{padding:10px 12px;border-bottom:1px solid #2a2a36;display:flex;justify-content:space-between;align-items:center}
-  h1{font-size:13px;margin:0;color:#7fd1ff}
-  .est{color:#f2c14e;font-size:10px}
-  section{padding:8px 12px;border-bottom:1px solid #2a2a36}
-  h2{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#9a9ab0;margin:0 0 6px}
+  body{margin:0;width:380px;font:12px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--t-bg);color:var(--t-text)}
+  header{padding:10px 12px;border-bottom:var(--t-outline) solid var(--t-border);display:flex;justify-content:space-between;align-items:center;background:var(--t-surface)}
+  h1{font-size:13px;margin:0;color:var(--t-accent)}
+  .est{color:var(--t-accent);font-size:10px}
+  section{padding:8px 12px;border-bottom:var(--t-outline) solid var(--t-border)}
+  h2{font-size:11px;color:var(--t-muted);margin:0 0 6px;font-weight:600}
   table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
   td,th{padding:3px 2px;text-align:right;white-space:nowrap}
   td:first-child,th:first-child{text-align:left;max-width:150px;overflow:hidden;text-overflow:ellipsis}
-  th{color:#9a9ab0;font-weight:500}
-  select,input,button{font:inherit;background:#1a1a22;color:#e8e8ee;border:1px solid #3a3a48;border-radius:6px;padding:3px 6px}
+  th{color:var(--t-muted);font-weight:500}
+  tr+tr td{border-top:1px solid var(--t-raised)}
+  select,input,button{font:inherit;background:var(--t-raised);color:var(--t-text);border:var(--t-outline) solid var(--t-border);border-radius:var(--t-radius);padding:3px 6px}
+  :focus-visible{outline:2px solid var(--t-focus);outline-offset:2px}
   label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0}
-  .muted{color:#9a9ab0}
+  .muted{color:var(--t-muted)}
+  .good{color:var(--t-good)}.bad{color:var(--t-bad)}.warn{color:var(--t-warn)}.gold{color:var(--t-accent);font-weight:600}
 </style></head>
 <body>
 <header><h1>NouGen//Trckr</h1><span class="est" id="estTag">estimated</span></header>
@@ -28,6 +31,7 @@
   <table id="roll"></table>
 </section>
 <section><h2>Settings</h2>
+  <label>Theme <select id="theme"></select></label>
   <label>Show overlay on chat tabs <input type="checkbox" id="overlay"></label>
   <label>Cache life (minutes) <input type="number" id="ttl" min="1" max="120" style="width:60px"></label>
   <label>Sync to my NouGen <input type="checkbox" id="upload"></label>
@@ -37,5 +41,6 @@
 </section>
 <script src="lib/pricing.js"></script>
 <script src="lib/rollup.js"></script>
+<script src="lib/themes.js"></script>
 <script src="popup.js"></script>
 </body></html>

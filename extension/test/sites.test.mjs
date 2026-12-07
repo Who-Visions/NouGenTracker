@@ -85,7 +85,7 @@ test('content script draws the overlay and stores numbers only, never chat text'
   let shadowRoot = null;
   const orig = w.HTMLElement.prototype.attachShadow;
   w.HTMLElement.prototype.attachShadow = function (o) { shadowRoot = orig.call(this, { ...o, mode: 'open' }); return shadowRoot; };
-  for (const f of ['lib/pricing.js', 'lib/sites.js', 'content.js']) w.eval(src(f));
+  for (const f of JSON.parse(src('manifest.json')).content_scripts[0].js) w.eval(src(f)); // the manifest's own load order
   try {
   const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   await tick(1100); // first scan: both replies already on the page are history

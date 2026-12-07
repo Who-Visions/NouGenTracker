@@ -9,7 +9,7 @@
   if (!adapter) return;
 
   let prices = null;
-  let settings = { overlay: true, ttl_minutes: 5 };
+  let settings = { overlay: true, ttl_minutes: 5, theme: 'trckr' };
   let session = null;
   let firstSeen = new Map(); // assistant index -> ISO time this tab first saw it complete
   let baseline = 0; // assistant replies already on the page when the session was opened
@@ -27,21 +27,24 @@
   shadow.innerHTML = `<style>
     :host{all:initial}
     .box{position:fixed;right:14px;bottom:86px;z-index:2147483646;font:12px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-      background:rgba(14,14,18,.92);color:#e8e8ee;border:1px solid #3a3a48;border-radius:10px;padding:8px 10px;min-width:210px;
+      background:var(--t-surface);color:var(--t-text);border:var(--t-outline) solid var(--t-border);border-radius:var(--t-radius);padding:8px 10px;min-width:210px;
       box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:default;user-select:none}
     .row{display:flex;justify-content:space-between;gap:12px}
-    .k{color:#9a9ab0}.v{font-weight:600}.est{color:#f2c14e;font-size:10px}
-    .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-weight:700;color:#7fd1ff}
-    .x{cursor:pointer;color:#9a9ab0;padding-left:8px}.min .body{display:none}
-    .note{color:#9a9ab0;font-size:10px;margin-top:4px;max-width:240px}
+    .k{color:var(--t-muted)}.v{font-weight:600}.est{color:var(--t-accent);font-size:10px}
+    .good{color:var(--t-good)}.bad{color:var(--t-bad)}.warn{color:var(--t-warn)}.gold{color:var(--t-accent)}
+    .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-weight:700;color:var(--t-accent)}
+    .x{cursor:pointer;color:var(--t-muted);padding-left:8px}.min .body{display:none}
+    .note{color:var(--t-muted);font-size:10px;margin-top:4px;max-width:240px}
   </style><div class="box" part="box"><div class="hd"><span>NouGen//Trckr</span><span class="x" title="Collapse">_</span></div>
   <div class="body"></div></div>`;
   const box = shadow.querySelector('.box');
   const body = shadow.querySelector('.body');
   shadow.querySelector('.x').addEventListener('click', () => box.classList.toggle('min'));
 
+  const T = self.NouGenTrckrThemes;
+  const applyTheme = () => box.setAttribute('style', T.cssVars(settings.theme));
   const pct = (r) => (r === null || r === undefined ? 'n/a' : `${(r * 100).toFixed(1)}%`);
-  const row = (k, v) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  const row = (k, v, tone = '') => `<div class="row"><span class="k">${k}</span><span class="v ${tone}">${v}</span></div>`;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   function render(view) {
@@ -50,12 +53,15 @@
     const { label, resolved, sum } = view;
     const modelTxt = resolved ? esc(resolved.model.display || resolved.model.model) : label ? `${esc(label)} (unpriced)` : 'model not shown';
     const last = sum.last;
+    applyTheme();
+    // Turn cost against this session's average turn: above it reads red (spend up), else green.
+    const avg = resolved && sum.turns.length ? sum.session_cost_usd / sum.turns.length : null;
     body.innerHTML = [
-      row('model', modelTxt),
-      row('turn', last ? P.fmtUsd(last.cost_usd) : 'n/a'),
-      row('session', resolved ? P.fmtUsd(sum.session_cost_usd) : 'unpriced'),
-      row('cache (turn)', pct(last && last.cache_hit_rate)),
-      row('cache (session)', pct(sum.session_cache_rate)),
+      row('model', modelTxt, 'gold'),
+      row('turn', last ? P.fmtUsd(last.cost_usd) : 'n/a', T.spendTone(last && last.cost_usd, avg)),
+      row('session', resolved ? P.fmtUsd(sum.session_cost_usd) : 'unpriced', 'gold'),
+      row('cache (turn)', pct(last && last.cache_hit_rate), T.cacheTone(last && last.cache_hit_rate)),
+      row('cache (session)', pct(sum.session_cache_rate), T.cacheTone(sum.session_cache_rate)),
       row('tokens', sum.tokens.toLocaleString('en-US')),
       `<div class="note"><span class="est">estimated</span> ${esc(adapter.app)} shows no usage, so tokens are measured from the text${
         resolved ? `; priced at ${esc(resolved.model.provider)} list rates read ${esc(new Date(resolved.model.fetched_at || Date.now()).toLocaleString())}` : prices ? '; no Trckr price matches this model label' : '; Trckr prices not loaded yet'
