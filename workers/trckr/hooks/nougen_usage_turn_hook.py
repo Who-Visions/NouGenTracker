@@ -19,7 +19,9 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -46,6 +48,18 @@ OUTPUT_RATE_PER_M = float(os.environ.get("NOUGEN_AGY_OUTPUT_RATE_PER_M", "2.50")
 # sha256(owner|lane|request_id), so re-sending a row is safe. This section
 # re-sends unacked rows on every hook run, acks only on a 200 whose per-turn
 # array is all ok:true, and never silently drops unacked rows.
+PRICES_URL = TRCKR_MCP_URL[: -len("/mcp")] + "/v1/prices"
+PRICE_CACHE = Path(os.environ.get("TRCKR_HOME") or HOME / ".nougen" / "trckr") / "prices.json"
+PRICE_TTL_S = float(os.environ.get("TRCKR_PRICE_TTL_S", "21600"))
+PRICE_TIMEOUT_S = float(os.environ.get("TRCKR_PRICE_TIMEOUT_S", "1.8"))
+RESELLERS = {"openrouter", "huggingface"}
+EFFORT_SUFFIX = re.compile(r"(?:-tiered)?-(?:low|medium|high)$")
+RATE_ENV_KEYS = (
+    "NOUGEN_AGY_INPUT_RATE_PER_M",
+    "NOUGEN_AGY_CACHE_READ_RATE_PER_M",
+    "NOUGEN_AGY_OUTPUT_RATE_PER_M",
+)
+
 RETRY_STATE_KEY = "_trckr_retry"
 RETRY_BATCH_SIZE = 50
 CIRCUIT_BREAKER_401_THRESHOLD = 5
@@ -162,11 +176,129 @@ def _save_state(state: dict[str, Any]) -> None:
         pass
 
 
-def _cost_usd(in_tok: int, out_tok: int, cache_read_tok: int = 0) -> float:
+def _norm_model(name: str) -> str:
+    return re.sub(r"[\s_.]+", "-", str(name or "").strip().lower())
+
+
+def _load_price_table() -> dict[str, Any] | None:
+    """Trckr's public /v1/prices, cached on disk. Never raises; None means no table."""
+    cache = PRICE_CACHE
+    data = None
+    try:
+        data = json.loads(cache.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if not isinstance(data, dict):
+        data = None
+    now = time.time()
+    if data is not None and now - float(data.get("_read") or 0) <= PRICE_TTL_S:
+        return data
+    # The hook keeps its own backoff mark. trckr_watch.py reads the shared cache's _read
+    # as "refreshed", so a failed fetch must never write or re-stamp that file.
+    retry = cache.with_name("prices.hook-retry")
+    try:
+        if 0 <= now - float(retry.read_text(encoding="utf-8")) <= PRICE_TTL_S:
+            return data
+    except (OSError, ValueError):
+        pass
+    try:
+        req = urllib.request.Request(PRICES_URL, headers={"User-Agent": "NouGenTrckrHook/1.2"})
+        with urllib.request.urlopen(req, timeout=PRICE_TIMEOUT_S) as resp:
+            fresh = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(fresh, dict) or not fresh.get("providers"):
+            raise ValueError("price board has no providers")
+    except Exception:
+        # Back off for a full TTL so an offline machine does not wait on every turn.
+        try:
+            retry.parent.mkdir(parents=True, exist_ok=True)
+            retry.write_text(str(now), encoding="utf-8")
+        except OSError:
+            pass
+        return data
+    fresh["_read"] = now
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps(fresh), encoding="utf-8")
+        tmp.replace(cache)
+    except OSError:
+        pass
+    return fresh
+
+
+def _rates_for(model: str, table: dict[str, Any] | None) -> tuple[float, float, float] | None:
+    """(input, cache_read, output) USD per million for an exact model or alias match.
+
+    Rates set through NOUGEN_AGY_*_RATE_PER_M win, so this returns None then.
+    Only today's base band counts (no long-prompt tier).
+    """
+    if any(os.environ.get(k) for k in RATE_ENV_KEYS):
+        return None
+    want = _norm_model(model)
+    if not want or not isinstance(table, dict):
+        return None
+    # Antigravity appends the effort setting to the id (gemini-4-neon-low); the price does not.
+    base = EFFORT_SUFFIX.sub("", want)
+    exact = _band_rates(want, table)
+    return exact if exact or base == want else _band_rates(base, table)
+
+
+def _band_rates(want: str, table: dict[str, Any]) -> tuple[float, float, float] | None:
+    today = datetime.date.today().isoformat()
+    for provider in table.get("providers") or []:
+        # Resellers list the same ids at their own prices; use first-party rows only.
+        if str(provider.get("provider") or "") in RESELLERS:
+            continue
+        for entry in provider.get("models") or []:
+            names = [entry.get("model"), *(entry.get("aliases") or [])]
+            if want not in {_norm_model(n) for n in names if n}:
+                continue
+            for band in entry.get("bands") or []:
+                if band.get("quarantined") or band.get("min_prompt_tokens"):
+                    continue
+                if band.get("valid_from") and today < str(band["valid_from"]):
+                    continue
+                if band.get("valid_until") and today >= str(band["valid_until"]):
+                    continue
+                inp, out, cached = band.get("input"), band.get("output"), band.get("cache_read")
+                if inp is None or out is None:
+                    continue
+                return float(inp), float(inp if cached is None else cached), float(out)
+    return None
+
+
+def _cost_usd(
+    in_tok: int,
+    out_tok: int,
+    cache_read_tok: int = 0,
+    rates: tuple[float, float, float] | None = None,
+) -> float:
+    in_rate, cr_rate, out_rate = rates or (
+        INPUT_RATE_PER_M, CACHE_READ_RATE_PER_M, OUTPUT_RATE_PER_M
+    )
     return (
-        (in_tok / 1_000_000.0) * INPUT_RATE_PER_M
-        + (cache_read_tok / 1_000_000.0) * CACHE_READ_RATE_PER_M
-        + (out_tok / 1_000_000.0) * OUTPUT_RATE_PER_M
+        (in_tok / 1_000_000.0) * in_rate
+        + (cache_read_tok / 1_000_000.0) * cr_rate
+        + (out_tok / 1_000_000.0) * out_rate
+    )
+
+
+def _cost_by_model(
+    in_tok: int,
+    out_tok: int,
+    cache_read_tok: int,
+    by_model: dict[str, dict[str, int]],
+    table: dict[str, Any] | None,
+) -> float:
+    """Price each model's tokens at its own rates; the unattributed rest at the default model's."""
+    total = 0.0
+    rest_in, rest_out, rest_cr = in_tok, out_tok, cache_read_tok
+    for model, use in by_model.items():
+        m_in, m_out, m_cr = (int(use.get(k, 0)) for k in ("in", "out", "cache_read"))
+        total += _cost_usd(m_in, m_out, m_cr, _rates_for(model, table))
+        rest_in, rest_out, rest_cr = rest_in - m_in, rest_out - m_out, rest_cr - m_cr
+    return total + _cost_usd(
+        max(0, rest_in), max(0, rest_out), max(0, rest_cr), _rates_for(TRCKR_MODEL, table)
     )
 
 
@@ -724,8 +856,9 @@ def main() -> int:
     _save_state(state)
 
     trckr_status = _record_turn_trckr(conv_id, turn_num, deltas_by_model, d_in, d_out)
-    turn_cost = _cost_usd(d_in, d_out, d_cr)
-    sess_cost = _cost_usd(in_tok, out_tok, cr_tok)
+    table = _load_price_table()
+    turn_cost = _cost_by_model(d_in, d_out, d_cr, deltas_by_model, table)
+    sess_cost = _cost_by_model(in_tok, out_tok, cr_tok, by_model, table)
     daily = _today_daily_summary()
 
     msg = (
