@@ -119,7 +119,7 @@
       sent.add(i);
       fresh.push({
         key: `${location.hostname}|${session}|${i}`, index: i, at: firstSeen.get(i), host: location.hostname, app: adapter.app,
-        session: `${adapter.app}:${session}`, provider: adapter.provider, model_label: label, model: resolved ? resolved.model.model : null,
+        session: `${adapter.app}:${session}`, provider: adapter.provider, model_label: label ? label.replace(/[^\w .:+-]/g, '').slice(0, 40) : null, model: resolved ? resolved.model.model : null,
         input_tokens: t.input_tokens, cache_read_tokens: t.cache_read_tokens, cache_write_5m_tokens: t.cache_write_5m_tokens,
         cache_write_1h_tokens: 0, output_tokens: t.output_tokens, cost_nano: t.cost_nano, estimated: true,
         price_source: resolved ? resolved.model.source_url : null, price_read_at: resolved ? resolved.model.fetched_at : null,

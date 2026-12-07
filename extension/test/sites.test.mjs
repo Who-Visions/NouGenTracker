@@ -10,7 +10,8 @@ let JSDOM = null;
 for (const base of [process.env.JSDOM_DIR, process.cwd()].filter(Boolean)) {
   try { ({ JSDOM } = createRequire(join(base, 'noop.js'))('jsdom')); break; } catch (_) { /* next */ }
 }
-const skip = JSDOM ? false : 'jsdom not installed';
+const skip = JSDOM ? false : 'jsdom not installed (npm install)';
+if (!JSDOM && process.env.CI) throw new Error('jsdom is required in CI: the no-chat-text test must not skip');
 const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 const PAGES = {

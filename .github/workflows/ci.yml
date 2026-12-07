@@ -54,8 +54,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: DOM test dependency (not shipped)
-        run: npm i --no-save --no-audit --no-fund jsdom@25
+      - name: Dev dependencies (jsdom, not shipped)
+        run: npm install --no-audit --no-fund
       - name: Test (pricing parity, cache model, roll-ups, site discovery, manifest, zip)
         run: npm test
       - name: Web Store zip

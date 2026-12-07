@@ -19,7 +19,27 @@ async function getPrices(force = false) {
   }
 }
 
+// The only fields a ledger row may hold: numbers and identifiers. Anything else a caller sends
+// is dropped here, so a later change elsewhere cannot put text into storage.
+const NUM = ['index', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_5m_tokens', 'cache_write_1h_tokens'];
+const ID = /^[\w.:|\/@+ -]{1,200}$/;
+const id = (v, n = 200) => (typeof v === 'string' && v.length <= n && ID.test(v) ? v : null);
+function cleanRow(t) {
+  if (!t || !id(t.key) || !id(t.at, 40) || Number.isNaN(Date.parse(t.at))) return null;
+  const row = {
+    key: t.key, at: t.at, host: id(t.host, 80), app: id(t.app, 40), session: id(t.session), provider: id(t.provider, 40),
+    model: id(t.model, 80), model_label: id(t.model_label, 40), estimated: t.estimated === true,
+    cost_nano: typeof t.cost_nano === 'string' && /^\d{1,20}$/.test(t.cost_nano) ? t.cost_nano : null,
+    price_source: typeof t.price_source === 'string' && /^https:\/\/[\w.\/-]{1,200}$/.test(t.price_source) ? t.price_source : null,
+    price_read_at: id(t.price_read_at, 40),
+  };
+  for (const k of NUM) row[k] = Number.isSafeInteger(t[k]) && t[k] >= 0 ? t[k] : 0;
+  return row;
+}
+
 async function addTurns(turns) {
+  turns = (turns || []).map(cleanRow).filter(Boolean);
+  if (!turns.length) return;
   const { ledger = {} } = await chrome.storage.local.get('ledger');
   const cutoff = new Date(Date.now() - KEEP_MS).toISOString();
   for (const t of turns) ledger[t.key] = t; // idempotent by host|session|index
@@ -44,6 +64,8 @@ async function upload(turns, settings) {
     body: JSON.stringify(rows),
   });
 }
+
+if (typeof module === 'object' && module.exports) module.exports = { cleanRow };
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   (async () => {
