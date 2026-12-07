@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { priceTurn } from '../src/engine.js';
 import { refreshAll } from '../src/pricing/pool.js';
 import { repriceUnpriced } from '../src/reprice.js';
-import { clock, fixtureFetch, freshStore } from './helpers.mjs';
+import { FIXTURE_PAGES, clock, fixture, fixtureFetch, freshStore } from './helpers.mjs';
 
 const AT = '2026-11-24T04:00:00Z';
 const turn = (extra = {}) => ({ model: 'claude-haiku-5-5', provider: 'anthropic', at: AT, input_tokens: 1000, output_tokens: 200, ...extra });
@@ -42,4 +42,40 @@ test('a legacy row with no plan, in a session that has free-plan turns, is not g
   assert.equal(await status(store, 'l', 'r2'), 'shadow');
   assert.deepEqual(await repriceUnpriced(store), { checked: 0, repriced: 0 });
   assert.equal(await status(store, 'l', 'r1'), 'unpriced');
+});
+
+test('a budget rollup is re-priced at the base tier, not as one long-context prompt', async () => {
+  const store = freshStore();
+  const t = turn({ input_tokens: 200000, output_tokens: 0 });
+  await store.recordTurn('o', { lane: 'l', request_id: 'rollup:s1', session_id: 's1' }, await priceTurn(store, { ...t, rollup: true }));
+  await refreshAll(store, { fetchImpl: fixtureFetch(), now: clock('2026-11-24T03:00:00Z') });
+  await repriceUnpriced(store);
+  const row = (await store.listTurns('o', { lane: 'l' })).find((r) => r.request_id === 'rollup:s1');
+  const base = await priceTurn(store, { ...t, rollup: true });
+  assert.equal(Number(row.cost_nano), Number(base.cost_nano));
+  assert.ok(Number(base.cost_nano) < Number((await priceTurn(store, t)).cost_nano), 'the long-context tier would cost more');
+});
+
+test('a model missing from the read at the turn is priced from a later read that lists it', async () => {
+  const store = freshStore();
+  const ANTH = 'https://platform.claude.com/docs/en/about-claude/pricing.md';
+  const without = () => fixture(FIXTURE_PAGES[ANTH]).split('\n').filter((l) => !l.includes('Haiku 5.5')).join('\n');
+  await refreshAll(store, { fetchImpl: fixtureFetch({ ...FIXTURE_PAGES, [ANTH]: without }), now: clock('2026-11-24T03:00:00Z') });
+  await record(store, 'l', 'r1', turn());
+  assert.equal(await status(store, 'l', 'r1'), 'unpriced');
+  await refreshAll(store, { fetchImpl: fixtureFetch(), now: clock('2026-11-24T05:00:00Z') });
+  assert.equal((await repriceUnpriced(store)).repriced, 1);
+  const row = (await store.listTurns('o', { lane: 'l' })).find((r) => r.request_id === 'r1');
+  assert.equal(row.status, 'priced');
+  assert.equal(row.at, new Date(AT).toISOString(), 'the turn keeps its own time');
+});
+
+test('turns that can never be priced do not starve the ones behind them', async () => {
+  const store = freshStore();
+  for (let i = 0; i < 3; i++) await record(store, 'l', `bad${i}`, turn({ model: 'no-such-model', at: '2026-11-24T01:00:00Z' }));
+  await record(store, 'l', 'good', turn());
+  await refreshAll(store, { fetchImpl: fixtureFetch(), now: clock('2026-11-24T03:00:00Z') });
+  assert.deepEqual(await repriceUnpriced(store, { limit: 3 }), { checked: 3, repriced: 0 });
+  assert.deepEqual(await repriceUnpriced(store, { limit: 3 }), { checked: 3, repriced: 1 });
+  assert.equal(await status(store, 'l', 'good'), 'priced');
 });

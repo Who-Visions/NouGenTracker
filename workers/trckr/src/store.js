@@ -122,6 +122,10 @@ export function createStore(db) {
     // Turns saved while their model had no price. Legacy rows (no plan stored) from a session that
     // also has shadow (free-plan) turns are skipped: re-pricing them without the plan could book
     // free work as billed spend.
+    async markRepriceChecked(id, at) {
+      await run('UPDATE turns SET reprice_checked_at = ? WHERE id = ?', at, id);
+    },
+
     async listRepriceable(limit = 200) {
       return all(
         `SELECT t.* FROM turns t
@@ -129,7 +133,7 @@ export function createStore(db) {
             AND (t.plan IS NOT NULL OR NOT EXISTS (
                   SELECT 1 FROM turns s WHERE s.owner = t.owner AND s.lane = t.lane
                      AND COALESCE(s.session_id, '') = COALESCE(t.session_id, '') AND s.status = 'shadow'))
-          ORDER BY t.at LIMIT ?`,
+          ORDER BY COALESCE(t.reprice_checked_at, '') , t.at LIMIT ?`,
         limit,
       );
     },
