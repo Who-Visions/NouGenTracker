@@ -56,11 +56,20 @@ function pickBand(model, t) {
   );
 }
 
-function findModel(snapshot, raw) {
+export function findModel(snapshot, raw) {
   const cands = modelCandidates(raw);
   for (const c of cands) {
     const hit = snapshot.models.find((m) => m.model === c || (m.aliases || []).includes(c));
     if (hit) return hit;
+  }
+  // OpenRouter lists some models only as a ":free" variant. A client that logs the id without
+  // the suffix can only have called that variant, so it resolves there; when a paid listing also
+  // exists the turn stays unpriced rather than guessed.
+  for (const c of cands) {
+    if (c.endsWith(':free')) continue;
+    const free = snapshot.models.find((m) => m.model === `${c}:free`);
+    const paid = snapshot.models.some((m) => m.model === c || m.model.startsWith(`${c}:`) && m.model !== `${c}:free`);
+    if (free && !paid) return free;
   }
   return null;
 }
