@@ -1,5 +1,6 @@
 // Service worker: Trckr price cache, the local turn ledger, and optional turn upload to Trckr.
-importScripts('lib/pricing.js', 'lib/rollup.js');
+importScripts('lib/pricing.js', 'lib/rollup.js', 'lib/account.js');
+const A = globalThis.NouGenTrckrAccount; // set by lib/account.js
 
 const TRCKR = 'https://trckr.nougenai.com';
 const PRICE_TTL_MS = 30 * 60000; // Trckr re-reads provider pages every 30 minutes
@@ -76,6 +77,59 @@ async function upload(turns, settings) {
 
 if (typeof module === 'object' && module.exports) module.exports = { cleanRow };
 
+
+// ---- Connect Trckr (owner account) --------------------------------------------------------
+// Access token in session storage (memory only), refresh token in local storage, both revocable
+// by Disconnect. Only ever sent to trckr.nougenai.com.
+async function connect() {
+  const redirectUri = chrome.identity.getRedirectURL('trckr');
+  let { trckr_client } = await chrome.storage.local.get('trckr_client');
+  if (!trckr_client || trckr_client.redirect !== redirectUri) {
+    trckr_client = { id: await A.register(TRCKR, redirectUri, fetch), redirect: redirectUri };
+    await chrome.storage.local.set({ trckr_client });
+  }
+  const { verifier, challenge } = await A.pkce();
+  const state = crypto.randomUUID();
+  const back = await chrome.identity.launchWebAuthFlow({ url: A.authorizeUrl(TRCKR, { clientId: trckr_client.id, redirectUri, challenge, state }), interactive: true });
+  const code = A.parseCallback(back, state);
+  const tok = await A.exchange(TRCKR, { code, verifier, redirectUri }, fetch);
+  await chrome.storage.session.set({ trckr_access: tok.access_token, trckr_expires: tok.expires_at });
+  await chrome.storage.local.set({ trckr_refresh: tok.refresh_token });
+  return account(true);
+}
+
+async function accessToken() {
+  const s = await chrome.storage.session.get(['trckr_access', 'trckr_expires']);
+  if (s.trckr_access && s.trckr_expires > Date.now()) return s.trckr_access;
+  const { trckr_refresh } = await chrome.storage.local.get('trckr_refresh');
+  if (!trckr_refresh) return null;
+  const tok = await A.refresh(TRCKR, trckr_refresh, fetch);
+  await chrome.storage.session.set({ trckr_access: tok.access_token, trckr_expires: tok.expires_at });
+  await chrome.storage.local.set({ trckr_refresh: tok.refresh_token });
+  return tok.access_token;
+}
+
+async function account(force = false) {
+  const { trckr_snapshot } = await chrome.storage.local.get('trckr_snapshot');
+  if (!force && trckr_snapshot && Date.now() - Date.parse(trckr_snapshot.at) < 60000) return { connected: true, snapshot: trckr_snapshot };
+  let token;
+  try { token = await accessToken(); } catch (_) { token = null; }
+  if (!token) return { connected: false };
+  try {
+    const snap = await A.snapshot(TRCKR, token, fetch);
+    await chrome.storage.local.set({ trckr_snapshot: snap });
+    return { connected: true, snapshot: snap };
+  } catch (e) {
+    if (e.code === 401) { await disconnect(); return { connected: false }; }
+    return { connected: true, snapshot: trckr_snapshot || null, error: String(e.message || e).slice(0, 120) };
+  }
+}
+
+async function disconnect() {
+  await chrome.storage.session.remove(['trckr_access', 'trckr_expires']);
+  await chrome.storage.local.remove(['trckr_refresh', 'trckr_snapshot']);
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   (async () => {
     if (msg.type === 'prices') return reply({ prices: await getPrices(!!msg.force) });
@@ -84,6 +138,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       const { ledger = {} } = await chrome.storage.local.get('ledger');
       return reply({ turns: Object.values(ledger) });
     }
+    if (msg.type === 'account') return reply(await account(!!msg.force));
+    if (msg.type === 'connect') { try { return reply(await connect()); } catch (e) { return reply({ connected: false, error: String(e.message || e).slice(0, 120) }); } }
+    if (msg.type === 'disconnect') { await disconnect(); return reply({ connected: false }); }
     if (msg.type === 'clear') { await chrome.storage.local.remove('ledger'); await dropSeen(); return reply({ ok: true }); }
     reply(null);
   })();

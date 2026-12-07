@@ -16,11 +16,18 @@
   :focus-visible{outline:2px solid var(--t-focus);outline-offset:2px}
   label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0}
   .muted{color:var(--t-muted)}
+  .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:6px}
+  .tile{background:var(--t-surface);border:var(--t-outline) solid var(--t-border);border-radius:var(--t-radius);padding:6px}
+  .tile b{display:block;font-size:15px}.tile span{font-size:10px;color:var(--t-muted)}
   .good{color:var(--t-good)}.bad{color:var(--t-bad)}.warn{color:var(--t-warn)}.gold{color:var(--t-accent);font-weight:600}
 </style></head>
 <body>
 <header><h1>NouGen//Trckr</h1><span class="est" id="estTag">estimated</span></header>
-<section><h2>Now</h2><table id="now"></table></section>
+<section id="acct"><h2>Trckr account <span class="muted" id="acctAt"></span></h2>
+  <div id="acctBody"><button id="connect">Connect Trckr</button> <span class="muted">Sign in with Google to see your live spend, cache rate and budgets from trckr.nougenai.com.</span></div>
+  <div id="acctErr" class="bad"></div>
+</section>
+<section><h2>This browser, now</h2><table id="now"></table></section>
 <section>
   <h2>Roll-up <select id="period">
     <option value="turn">per turn</option><option value="session">per session</option>

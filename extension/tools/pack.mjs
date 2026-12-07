@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-export const FILES = ['manifest.json', 'background.js', 'content.js', 'popup.html', 'popup.js', 'lib/pricing.js', 'lib/rollup.js', 'lib/sites.js', 'lib/themes.js', 'icons/16.png', 'icons/32.png', 'icons/48.png', 'icons/128.png'];
+export const FILES = ['manifest.json', 'background.js', 'content.js', 'popup.html', 'popup.js', 'lib/pricing.js', 'lib/rollup.js', 'lib/sites.js', 'lib/themes.js', 'lib/account.js', 'icons/16.png', 'icons/32.png', 'icons/48.png', 'icons/128.png'];
 
 const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };

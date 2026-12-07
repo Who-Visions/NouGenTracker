@@ -12,6 +12,39 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let turns = [];
 
+  const badge = { over: 'bad', warn: 'warn', ok: 'good', closed: '' };
+  function drawAccount(a) {
+    $('acctErr').textContent = a && a.error ? a.error : '';
+    if (!a || !a.connected || !a.snapshot) {
+      if (a && a.connected === false) $('acctBody').innerHTML = '<button id="connect">Connect Trckr</button> <span class="muted">Sign in with Google to see your live spend, cache rate and budgets from trckr.nougenai.com.</span>';
+      const c = $('connect'); if (c) c.addEventListener('click', connect);
+      return;
+    }
+    const s = a.snapshot;
+    const daysBack = s.week.days.slice().sort((x, y) => String(y.key).localeCompare(String(x.key)));
+    const yesterday = daysBack[1] ? daysBack[1].cost_usd : null;
+    $('acctAt').textContent = `read ${new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    const bud = s.budgets.length ? '<table>' + s.budgets.map((b) => `<tr><td title="${esc(b.session_id)}">${esc(b.label || b.session_id)}</td><td class="${badge[b.state] || ''}">${esc(b.state)}</td><td>${P.fmtUsd(b.spent_usd)} / ${P.fmtUsd(b.cap_usd)}</td><td class="${badge[b.state] || ''}">${b.pct}%</td></tr>`).join('') + '</table>' : '<div class="muted">No open budgets.</div>';
+    const models = s.today.models.length ? '<table>' + s.today.models.map((m) => `<tr><td>${esc(m.key)}</td><td class="gold">${P.fmtUsd(m.cost_usd)}</td><td>${m.turns} turns</td><td class="${T.cacheTone(m.cache_hit_rate)}">${pct(m.cache_hit_rate)}</td></tr>`).join('') + '</table>' : '';
+    $('acctBody').innerHTML = `<div class="tiles">
+      <div class="tile"><span>Today (Eastern)</span><b class="${T.spendTone(s.today.cost_usd, yesterday) || 'gold'}">${P.fmtUsd(s.today.cost_usd || 0)}</b><span>${(s.today.turns || 0).toLocaleString('en-US')} turns</span></div>
+      <div class="tile"><span>Cache rate today</span><b class="${T.cacheTone(s.today.cache_rate)}">${pct(s.today.cache_rate)}</b><span>saved ${P.fmtUsd(s.today.saved || 0)}</span></div>
+      <div class="tile"><span>Last 7 days</span><b class="gold">${P.fmtUsd(s.week.cost_usd || 0)}</b><span>cache ${pct(s.week.cache_rate)}</span></div>
+    </div>${models}<h2 style="margin-top:8px">Budgets</h2>${bud}
+    <div style="margin-top:6px"><button id="refreshAcct">Refresh</button> <button id="disconnect">Disconnect</button></div>`;
+    $('refreshAcct').addEventListener('click', async () => drawAccount(await send({ type: 'account', force: true })));
+    $('disconnect').addEventListener('click', async () => drawAccount(await send({ type: 'disconnect' })));
+  }
+
+  async function connect() {
+    // The identity permission is optional: asked for only here, from this click.
+    let granted = false;
+    try { granted = await chrome.permissions.request({ permissions: ['identity'] }); } catch (e) { granted = false; }
+    if (!granted) { $('acctErr').textContent = 'Chrome did not grant sign-in permission.'; return; }
+    $('acctErr').textContent = '';
+    drawAccount(await send({ type: 'connect' }));
+  }
+
   function cost(r) { return r.turns && r.unpriced_turns === r.turns ? 'unpriced' : P.fmtUsd(r.cost_usd); }
 
   function drawNow() {
@@ -36,6 +69,7 @@
   }
 
   async function load() {
+    send({ type: 'account' }).then(drawAccount);
     const r = await send({ type: 'ledger' });
     turns = (r && r.turns) || [];
     drawNow();

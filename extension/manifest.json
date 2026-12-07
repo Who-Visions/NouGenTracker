@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "NouGen Trckr",
   "short_name": "Trckr",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Track your AI spend. Per turn, session, minute, hour, day, week, month and year, priced live by NouGen Trckr.",
   "permissions": [
     "storage"
@@ -44,5 +44,8 @@
     "32": "icons/32.png",
     "48": "icons/48.png",
     "128": "icons/128.png"
-  }
+  },
+  "optional_permissions": [
+    "identity"
+  ]
 }

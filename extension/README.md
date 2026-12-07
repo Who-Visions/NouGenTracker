@@ -16,12 +16,24 @@ what each one costs, per turn, session, minute, hour, day, week, month and year,
 ## Load it
 
 1. Open `chrome://extensions` and switch on **Developer mode**.
-2. **Load unpacked** and pick this `extension` folder.
+2. Remove any older "NouGen Trckr" card first (the Outpost scaffold with a "Ping background"
+   button is a different, empty extension).
+3. **Load unpacked** and pick this `extension` folder (the one holding `manifest.json`, version 0.2.0).
 3. Open Claude, ChatGPT or Gemini and chat. The overlay sits bottom right; the toolbar popup holds
    the roll-ups, CSV export and settings.
 
 Web Store build: `npm run pack` writes `dist/nougen-trckr-<version>.zip` with only the files the
 manifest loads.
+
+## Connect Trckr
+
+The popup's **Connect Trckr** button signs in to trckr.nougenai.com the same way Claude and
+ChatGPT connect the Trckr MCP server: open client registration, Google sign-in, consent, PKCE.
+Chrome asks for the optional `identity` permission only at that click. Once connected the popup
+reads the same tools the connector exposes, `trckr_usage` (today by model, last 7 days by day) and
+`trckr_budgets`, so it shows your real metered spend, cache rate, cache savings and every open
+budget (over in red, warn in gold, ok in green). The access token stays in session memory; the
+refresh token is removed by **Disconnect**.
 
 ## Exact vs estimated
 
