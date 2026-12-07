@@ -1,5 +1,6 @@
 // NouGen//Trckr Worker: MCP at /mcp, OAuth + Google sign-in, the live board, the per-turn
 // ingest endpoint for hooks, and a cron that re-reads every provider's pricing page.
+import { repriceUnpriced } from './reprice.js';
 import { createAuth, sha256b64u } from './auth.js';
 import { priceTurn } from './engine.js';
 import { createMcp, TOOLS } from './mcp.js';
@@ -224,8 +225,12 @@ export function makeApp(env, deps = {}) {
   // Two crons: prices every 30 minutes, the model-free budget watcher every 5. No cron given (tests) runs both.
   async function scheduled(cron) {
     const watch = () => budgets.watch({ alertUrl: env.TRCKR_ALERT_URL, alertToken: env.TRCKR_ALERT_TOKEN, fetchImpl: deps.alertFetch || deps.fetchImpl || ((...a) => globalThis.fetch(...a)) });
-    if (cron === '*/5 * * * *') return watch();
+    if (cron === '*/5 * * * *') {
+      await repriceUnpriced(store);
+      return watch();
+    }
     const prices = await refreshAll(store, { fetchImpl: deps.fetchImpl });
+    await repriceUnpriced(store);
     await watch();
     return prices;
   }
