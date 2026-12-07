@@ -85,7 +85,9 @@ test('pool: same bytes = same snapshot id, re-read touches instead of writing', 
   const now = clock('2026-11-24T03:00:00Z');
   const first = await refreshAll(store, { fetchImpl: fixtureFetch(), now });
   const ok = first.filter((r) => r.ok).map((r) => r.source).sort();
-  assert.deepEqual(ok, ['anthropic', 'google', 'openai']);
+  // meta: its page 404s here, so the pinned Meta card stands in, dated to its own read
+  assert.deepEqual(ok, ['anthropic', 'google', 'meta', 'openai']);
+  assert.equal(first.find((r) => r.source === 'meta').pinned, true);
   assert.equal(first.find((r) => r.source === 'openrouter').ok, false, 'unreadable source is reported, not guessed');
   now.set('2026-11-24T03:30:00Z');
   const second = await refreshAll(store, { fetchImpl: fixtureFetch(), now });

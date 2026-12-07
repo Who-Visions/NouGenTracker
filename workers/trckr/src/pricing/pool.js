@@ -8,6 +8,7 @@ import { parseGemini } from './gemini.js';
 import { parseOpenAI } from './openai.js';
 import { parseOpenRouter } from './openrouter.js';
 import { parseHuggingFace } from './huggingface.js';
+import { META_PINNED, parseMeta } from './meta.js';
 
 export const SOURCES = [
   {
@@ -54,6 +55,17 @@ export const SOURCES = [
     page: 'https://huggingface.co/pricing',
     urls: [['https://router.huggingface.co/v1/models', 'application/json']],
     parse: parseHuggingFace,
+  },
+  {
+    id: 'meta',
+    label: 'Meta Muse Spark',
+    page: 'https://dev.meta.ai/models/muse-spark',
+    urls: [
+      ['https://dev.meta.ai/models/muse-spark', 'text/html, text/markdown'],
+      ['https://developer.meta.com/ai/models/muse-spark/', 'text/html, text/markdown'],
+    ],
+    parse: parseMeta,
+    pinned: META_PINNED,
   },
 ];
 
@@ -106,7 +118,32 @@ export async function fetchSource(source, { fetchImpl = fetch, timeoutMs = 15000
       attempts,
     };
   }
+  if (source.pinned) return pinnedSnapshot(source, attempts);
   return { ok: false, source: source.id, page_url: source.page, fetched_at: now().toISOString(), attempts };
+}
+
+// A provider page that a plain fetch cannot parse falls back to the card as last read by a browser,
+// dated to that read. It keeps its own snapshot id and is never re-dated by later failed fetches.
+async function pinnedSnapshot(source, attempts) {
+  const p = source.pinned;
+  const parsed = source.parse(p.text);
+  const body_sha256 = await sha256Hex(p.text);
+  const parser = `${PARSER_VERSION}+pinned`;
+  return {
+    ok: true,
+    pinned: true,
+    source: source.id,
+    source_url: p.page_url,
+    page_url: source.page,
+    fetched_at: p.read_at,
+    http_status: 200,
+    body_sha256,
+    parser,
+    snapshot_id: (await sha256Hex(`${source.id}|${body_sha256}|${parser}`)).slice(0, 24),
+    models: parsed.models,
+    rejected: parsed.rejected,
+    attempts,
+  };
 }
 
 // Compare a fresh snapshot to the previous accepted one; mark large moves as quarantined.
@@ -138,19 +175,22 @@ export async function refreshAll(store, opts = {}) {
     const snap = await fetchSource(source, opts);
     if (snap.ok) {
       const previous = await store.latestSnapshot(source.id);
-      if (previous && previous.body_sha256 === snap.body_sha256 && previous.parser === snap.parser) {
+      if (snap.pinned && previous && !String(previous.parser).endsWith('+pinned')) {
+        // A live read already stands; a failed fetch never replaces it with the older pinned card.
+        results.push({ source: source.id, ok: true, changed: false, snapshot_id: previous.snapshot_id, models: previous.models.length, live_read_failed: true });
+      } else if (previous && previous.body_sha256 === snap.body_sha256 && previous.parser === snap.parser) {
         const held = previous.models.some((m) => m.bands.some((b) => b.quarantined));
         if (held) {
           for (const m of previous.models) for (const b of m.bands) delete b.quarantined;
           await store.confirmSnapshot(previous.snapshot_id, previous.models, snap.fetched_at);
-        } else {
+        } else if (!snap.pinned) {
           await store.touchSnapshot(previous.snapshot_id, snap.fetched_at);
         }
         results.push({ source: source.id, ok: true, changed: false, snapshot_id: previous.snapshot_id, models: previous.models.length });
       } else {
         applyDeltaGuard(snap, previous);
         await store.saveSnapshot(snap);
-        results.push({ source: source.id, ok: true, changed: true, snapshot_id: snap.snapshot_id, models: snap.models.length });
+        results.push({ source: source.id, ok: true, changed: true, snapshot_id: snap.snapshot_id, models: snap.models.length, ...(snap.pinned ? { pinned: true } : {}) });
       }
     } else {
       results.push({ source: source.id, ok: false, attempts: snap.attempts });

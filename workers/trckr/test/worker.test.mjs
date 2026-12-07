@@ -91,7 +91,7 @@ test('full sign-in: Google via Eye relay, consent, PKCE token, then MCP tools', 
   const usage = await rpc('tools/call', { name: 'trckr_usage', arguments: { group_by: 'lane' } });
   assert.equal(usage.result.structuredContent.rows[0].key, 'phoebus-codex');
   const pools = await rpc('tools/call', { name: 'trckr_pools', arguments: {} });
-  assert.equal(pools.result.structuredContent.pools.filter((p) => p.read).length, 3);
+  assert.equal(pools.result.structuredContent.pools.filter((p) => p.read).length, 4); // three fixture pages + the pinned Meta card
   const prices = await rpc('tools/call', { name: 'trckr_prices', arguments: { search: 'haiku' } });
   assert.match(prices.result.content[0].text, /prompt <= 100,000/);
   const unknown = await rpc('tools/call', { name: 'trckr_price', arguments: { model: 'no-such-model' } });
@@ -170,4 +170,31 @@ test('before the Google client is set, sign-in pages say so instead of sending p
   assert.equal(login.status, 503);
   const prices = await call('/v1/prices');
   assert.equal(prices.status, 200, 'the public price board still works');
+});
+
+
+test('GET /help describes the server from the live tool list and needs no auth', async () => {
+  const { call } = await setup();
+  const res = await call('/help');
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.connect.mcp_endpoint, `${BASE}/mcp`);
+  assert.deepEqual(body.tools.map((t) => t.name), TOOLS.map((t) => t.name));
+  assert.ok(body.endpoints['/help'] && body.endpoints['/healthz'] && body.endpoints['/v1/turns']);
+  const post = await call('/help', { method: 'POST' });
+  assert.notEqual(post.status, 200);
+});
+
+test('published client ids: nougen-muse authorizes without /register, wrong host is refused', async () => {
+  const { call } = await setup();
+  const meta = await (await call('/.well-known/oauth-authorization-server')).json();
+  assert.deepEqual(Object.keys(meta.nougen_published_clients), ['nougen-muse', 'nougen-claude', 'nougen-chatgpt', 'nougen-local']);
+  const challenge = createHash('sha256').update('v'.repeat(64)).digest('base64url');
+  const q = (client_id, redirect_uri) => new URLSearchParams({ client_id, redirect_uri, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256' });
+  const ok = await call(`/authorize?${q('nougen-muse', 'https://app.muse.ai/oauth/callback')}`);
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /Continue with Google/);
+  assert.equal((await call(`/authorize?${q('nougen-muse', 'https://evil.example/cb')}`)).status, 400);
+  assert.equal((await call(`/authorize?${q('nougen-local', 'http://127.0.0.1:9000/cb')}`)).status, 200);
+  assert.equal((await call(`/authorize?${q('toString', 'https://claude.ai/cb')}`)).status, 400);
 });

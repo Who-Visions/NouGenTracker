@@ -9,8 +9,8 @@ import { SOURCES } from './pricing/pool.js';
 // Self-hosted runtimes: the tokens are real, the API bill is zero.
 export const LOCAL_PROVIDERS = new Set(['ollama', 'lmstudio', 'lm-studio', 'llama.cpp', 'llamacpp', 'vllm', 'local', 'mlx', 'gemma-local']);
 
-const FIRST_PARTY = ['anthropic', 'openai', 'google', 'openrouter', 'huggingface'];
-const PROVIDER_ALIASES = { hf: 'huggingface', 'hugging-face': 'huggingface', claude: 'anthropic', gemini: 'google', vertex: 'google', codex: 'openai', chatgpt: 'openai' };
+const FIRST_PARTY = ['anthropic', 'openai', 'google', 'openrouter', 'huggingface', 'meta'];
+const PROVIDER_ALIASES = { hf: 'huggingface', 'hugging-face': 'huggingface', claude: 'anthropic', gemini: 'google', vertex: 'google', codex: 'openai', chatgpt: 'openai', 'meta-app': 'meta', 'meta-ai': 'meta', muse: 'meta', 'muse-spark': 'meta' };
 
 // A turn's time picks the dated price, so an unreadable one is an error the caller sees, never a guess.
 function isoAt(v) {
@@ -33,6 +33,9 @@ export function normalizeTurn(t) {
     cache_write_5m_tokens: n(t.cache_write_5m_tokens ?? t.cache_write_tokens),
     cache_write_1h_tokens: n(t.cache_write_1h_tokens),
     reasoning_tokens: n(t.reasoning_tokens),
+    // The billing plan the lane runs on. A free plan ("meta-free") bills $0; Trckr still prices the
+    // turn at list price as its shadow cost, labeled as such.
+    plan: t.plan ? String(t.plan).toLowerCase().trim().slice(0, 40) : null,
     // Session totals summed over many requests: tiers are per request, so price at the base tier.
     rollup: t.rollup === true,
   };
@@ -120,6 +123,11 @@ export async function priceTurn(store, turn) {
   const total_tokens = t.input_tokens + t.output_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens;
   const cacheBase = t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens;
   const base = { turn: t, tokens, total_tokens, cache_hit_rate: cacheBase ? t.cache_read_tokens / cacheBase : null };
+  // A turn with no token counts at all carries no usage: the lane's hook did not read it. Storing it
+  // as a priced $0 would read as free work, so it is flagged instead and stays out of spend.
+  if (total_tokens === 0) {
+    return { ...base, status: 'no_tokens', cost_usd: null, cost_nano: null, reason: 'turn reported 0 tokens: the lane is not logging usage, so no cost can be computed', price: price.found ? price : null };
+  }
   if (!price.found) return { ...base, status: 'unpriced', cost_usd: null, cost_nano: null, reason: price.reason, price: null };
   if (price.local) return { ...base, status: 'local', cost_usd: 0, cost_nano: '0', components: {}, price };
   if (price.band.quarantined) return { ...base, status: 'quarantined', cost_usd: null, cost_nano: null, reason: price.band.quarantined, price };
@@ -141,6 +149,20 @@ export async function priceTurn(store, turn) {
   const savedNano = t.cache_read_tokens && price.band.cache_read !== null
     ? costNano(t.cache_read_tokens, price.band.input) - costNano(t.cache_read_tokens, price.band.cache_read)
     : 0n;
+  if (isFreePlan(t.plan)) {
+    return {
+      ...base,
+      status: 'shadow',
+      cost_usd: nanoToUsd(total),
+      cost_nano: total.toString(),
+      actual_usd: 0,
+      reason: `plan ${t.plan} bills $0; cost is the shadow price at ${price.display}'s list rate`,
+      cache_savings_usd: nanoToUsd(savedNano),
+      components,
+      unpriced_components: unpriced,
+      price,
+    };
+  }
   return {
     ...base,
     status: unpriced.length ? 'partial' : 'priced',
@@ -152,5 +174,8 @@ export async function priceTurn(store, turn) {
     price,
   };
 }
+
+// "meta-free", "free", "gemini-free": a plan that bills nothing for the turn.
+export const isFreePlan = (plan) => !!plan && /(^|[-_ ])free$/.test(plan);
 
 export { SOURCES };

@@ -32,12 +32,24 @@ function snapRow(r) {
 const ET_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 export const easternDay = (iso) => ET_DAY.format(new Date(iso));
 
+// Every table the Worker's SQL touches. test/schema.test.mjs pins this to what the migrations
+// create, so it cannot drift in either direction.
+export const REQUIRED_TABLES = ['turns', 'snapshots', 'snapshot_reads', 'ingest_keys', 'settings', 'budgets', 'budget_events', 'fetch_log'];
+
 export function createStore(db) {
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
 
   return {
+    // Which of the tables this code needs are missing from the database. A code-only deploy
+    // can land ahead of `d1 migrations apply`; this turns the resulting random 500s into one
+    // named, checkable fact (see /healthz).
+    async missingTables() {
+      const rows = await all("SELECT name FROM sqlite_master WHERE type = 'table'");
+      const have = new Set(rows.map((r) => r.name));
+      return REQUIRED_TABLES.filter((t) => !have.has(t));
+    },
     // Current and historical snapshots follow the snapshot_reads timeline, not first-fetch time.
     async latestSnapshot(source) {
       return snapRow(await first(
@@ -144,6 +156,9 @@ export function createStore(db) {
            SUM(COALESCE(cost_nano, 0)) AS cost_nano, SUM(COALESCE(savings_nano, 0)) AS savings_nano,
            SUM(CASE WHEN status IN ('unpriced', 'quarantined') THEN 1 ELSE 0 END) AS unpriced,
            SUM(CASE WHEN status = 'local' THEN 1 ELSE 0 END) AS local,
+           SUM(CASE WHEN status = 'no_tokens' THEN 1 ELSE 0 END) AS no_tokens,
+           SUM(CASE WHEN status = 'shadow' THEN 1 ELSE 0 END) AS shadow,
+           SUM(CASE WHEN status = 'shadow' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS shadow_nano,
            MIN(at) AS first_at, MAX(at) AS last_at
          FROM turns WHERE ${where.join(' AND ')} GROUP BY k`,
         ...args,
@@ -151,8 +166,8 @@ export function createStore(db) {
       const groups = new Map();
       for (const r of rows) {
         const k = byDay ? easternDay(`${r.k}:00:00Z`) : r.k;
-        const g = groups.get(k) || { key: k, turns: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, cost_nano: 0, savings_nano: 0, unpriced: 0, local: 0, first_at: r.first_at, last_at: r.last_at };
-        for (const f of ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local']) g[f] += r[f] || 0;
+        const g = groups.get(k) || { key: k, turns: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, cost_nano: 0, savings_nano: 0, unpriced: 0, local: 0, no_tokens: 0, shadow: 0, shadow_nano: 0, first_at: r.first_at, last_at: r.last_at };
+        for (const f of ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local', 'no_tokens', 'shadow', 'shadow_nano']) g[f] += r[f] || 0;
         if (r.first_at < g.first_at) g.first_at = r.first_at;
         if (r.last_at > g.last_at) g.last_at = r.last_at;
         groups.set(k, g);
@@ -163,6 +178,9 @@ export function createStore(db) {
           ...g,
           total_tokens: read + g.output,
           cost_usd: g.cost_nano / 1e9,
+          // Shadow rows (free plans) are list price, not a bill: actual is the cost without them.
+          shadow_cost_usd: g.shadow_nano / 1e9,
+          actual_cost_usd: (g.cost_nano - g.shadow_nano) / 1e9,
           cache_savings_usd: g.savings_nano / 1e9,
           cache_hit_rate: read ? g.cache_read / read : null,
         };

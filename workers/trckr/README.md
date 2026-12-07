@@ -10,6 +10,8 @@ Every model request a session makes (Claude, GPT, Gemini, OpenRouter lanes, loca
 - **Deterministic pools.** Each provider has an ordered list of its own official URLs. The first that answers 200 with parseable rows wins. Same bytes + same parser version = same `snapshot_id`; re-reading an unchanged page only bumps `last_seen_at`.
 - **Delta guard.** A rate that moves more than 50% between reads is held (shown, flagged, not billed) until a second read confirms it.
 - **Exact money.** Rates scale to integer micro-dollars; cost is computed in nano-dollars with BigInt and rounded half-even once.
+- **Free plans are shadow, not free work.** A turn sent with `plan: "meta-free"` (any plan ending in `free`) is stored as `shadow`: $0 billed, cost shown at list rate. `trckr_usage` splits `shadow_cost_usd` from `actual_cost_usd`.
+- **No tokens, no price.** A turn that reports 0 tokens in every field is stored as `no_tokens` with no cost, so a lane whose hook is not reading usage shows up as a gap, not as $0.
 - **Local is $0, not unknown.** `provider: ollama | lmstudio | local | vllm | mlx` turns keep their tokens at $0, labeled self-hosted.
 
 | Pool | Read from |
@@ -18,6 +20,7 @@ Every model request a session makes (Claude, GPT, Gemini, OpenRouter lanes, loca
 | OpenAI | `developers.openai.com/api/docs/pricing?latest-pricing=standard` (Markdown), then HTML hydration |
 | Google Gemini | `ai.google.dev/gemini-api/docs/pricing.md.txt` (Standard tab) |
 | OpenRouter | `openrouter.ai/api/v1/models` |
+| Meta (Muse Spark) | `dev.meta.ai/models/muse-spark`; when a plain fetch parses no cards, the card as read by a browser on Dec 4 2026 stands in, labeled `+pinned` with that read's date |
 
 ## Surfaces
 
