@@ -127,8 +127,8 @@ export function createStore(db) {
         `SELECT t.* FROM turns t
           WHERE t.status IN ('unpriced', 'quarantined')
             AND (t.plan IS NOT NULL OR NOT EXISTS (
-                  SELECT 1 FROM turns s WHERE s.owner = t.owner AND s.lane = t.lane
-                     AND COALESCE(s.session_id, '') = COALESCE(t.session_id, '') AND s.status = 'shadow'))
+                  SELECT 1 FROM turns s WHERE s.status = 'shadow' AND s.owner = t.owner AND s.lane = t.lane
+                     AND s.session_id IS t.session_id))
           ORDER BY t.reprice_tried_at IS NOT NULL, t.reprice_tried_at, t.at LIMIT ?`,
         limit,
       );
