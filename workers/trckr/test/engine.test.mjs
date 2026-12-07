@@ -99,3 +99,20 @@ test('an unreadable turn time is a clear error, not a RangeError, and one bad tu
   assert.throws(() => normalizeTurn({ model: 'm', at: 'yesterday-ish' }), { name: 'TypeError', message: /at is not a valid date/ });
   assert.ok(normalizeTurn({ model: 'm' }).at);
 });
+
+test('cache_estimated: a sender-computed split is kept and priced the same, never implied', async () => {
+  const { normalizeTurn } = await import('../src/engine.js');
+  assert.equal(normalizeTurn({ model: 'm' }).cache_estimated, false);
+  assert.equal(normalizeTurn({ model: 'm', cache_estimated: true }).cache_estimated, true);
+  assert.equal(normalizeTurn({ model: 'm', cache_estimated: 1 }).cache_estimated, true, 'D1 integer form survives re-price');
+  assert.equal(normalizeTurn({ model: 'm', cache_estimated: 0 }).cache_estimated, false);
+  const store = await loaded();
+  const p = await priceTurn(store, {
+    provider: 'anthropic', model: 'claude-opus-5-5[1m]', at: '2026-11-24T04:00:00Z',
+    input_tokens: 1000, cache_read_tokens: 50_000, cache_write_5m_tokens: 2000, output_tokens: 800,
+    cache_estimated: true,
+  });
+  assert.equal(p.status, 'priced');
+  assert.equal(p.cost_usd, 0.04, 'same price as a measured split: the flag labels the split, never the rate');
+  assert.equal(p.turn.cache_estimated, true);
+});

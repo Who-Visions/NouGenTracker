@@ -252,11 +252,11 @@ export function boardView({ base, user, pools, usage, turns, days, sample }) {
                 const read = r.input_tokens + r.cache_read_tokens + r.cache_write_5m_tokens + r.cache_write_1h_tokens;
                 const tag = r.status === 'local' ? '<span class="tag local">self-hosted</span>' : r.status === 'priced' ? '' : `<span class="tag ${r.status === 'partial' ? 'warn' : 'bad'}">${esc(r.status)}</span>`;
                 return `<tr><td class="n">${esc(clock(r.at))}</td><td>${esc(r.lane)}</td><td class="model">${esc(r.model)}${tag}</td>
-<td class="n tk">${tok(r.input_tokens)}</td><td class="n tk">${tok(r.cache_read_tokens)}</td><td class="n tk">${tok(r.cache_write_5m_tokens + r.cache_write_1h_tokens)}</td><td class="n tk">${tok(r.output_tokens)}</td>
+<td class="n tk">${tok(r.input_tokens)}</td><td class="n tk">${tok(r.cache_read_tokens)}${r.cache_estimated ? ' *' : ''}</td><td class="n tk">${tok(r.cache_write_5m_tokens + r.cache_write_1h_tokens)}</td><td class="n tk">${tok(r.output_tokens)}</td>
 <td class="n">${read ? pct(r.cache_read_tokens / read) : 'n/a'}</td><td class="n"><strong>${money(r.cost_usd)}</strong></td>
 <td>${r.source_url ? `<a href="${esc(r.source_url)}" rel="noopener">${esc(new URL(r.source_url).hostname)}</a> <span class="na">${esc(clock(r.price_fetched_at))}</span>` : `<span class="na">${esc(r.reason || (r.status === 'local' ? 'no API bill' : ''))}</span>`}</td></tr>`;
               })
-              .join('')}</tbody></table>`
+              .join('')}</tbody></table>${turns.some((r) => r.cache_estimated) ? '<p class="na">* Cache split estimated by the sender, not measured from the provider.</p>' : ''}`
           : `<div class="empty">No turns yet. Add the hook from <a href="/connect">Connect</a> and every model request lands here as it happens.</div>`
       }</div>
 ${days?.length ? `<h2>By day (Eastern)</h2><div class="panel scroll"><table><thead><tr><th>Day</th><th class="n">Turns</th><th class="n">Tokens</th><th class="n">Hit rate</th><th class="n">Saved</th><th class="n">Spend</th></tr></thead><tbody>${days

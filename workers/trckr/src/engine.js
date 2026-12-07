@@ -33,6 +33,11 @@ export function normalizeTurn(t) {
     cache_write_5m_tokens: n(t.cache_write_5m_tokens ?? t.cache_write_tokens),
     cache_write_1h_tokens: n(t.cache_write_1h_tokens),
     reasoning_tokens: n(t.reasoning_tokens),
+    // Whether the cache split was computed by the sender (re-read pattern) rather than
+    // measured from the provider. The rates are still the live published ones; only the
+    // split is labelled, never the price. Accepts the D1 integer form (0/1) as well as
+    // the JSON boolean, so a re-price of a stored row keeps the flag.
+    cache_estimated: t.cache_estimated === true || t.cache_estimated === 1,
     // The billing plan the lane runs on. A free plan ("meta-free") bills $0; Trckr still prices the
     // turn at list price as its shadow cost, labeled as such.
     plan: t.plan ? String(t.plan).toLowerCase().trim().slice(0, 40) : null,

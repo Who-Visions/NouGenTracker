@@ -43,3 +43,14 @@ test('a legacy row with no plan, in a session that has free-plan turns, is not g
   assert.deepEqual(await repriceUnpriced(store), { checked: 0, repriced: 0 });
   assert.equal(await status(store, 'l', 'r1'), 'unpriced');
 });
+
+test('an estimated cache split survives re-pricing, still labeled estimated', async () => {
+  const store = freshStore();
+  await record(store, 'l', 'r1', turn({ cache_read_tokens: 900, cache_estimated: true }));
+  await refreshAll(store, { fetchImpl: fixtureFetch(), now: clock('2026-11-24T03:00:00Z') });
+  assert.deepEqual(await repriceUnpriced(store), { checked: 1, repriced: 1 });
+  assert.equal(await status(store, 'l', 'r1'), 'priced');
+  const [row] = await store.listTurns('o', { lane: 'l', limit: 50 });
+  assert.equal(row.cache_estimated, 1, 'the stored row re-priced through normalizeTurn keeps the flag');
+  assert.equal(row.cache_read_tokens, 900);
+});

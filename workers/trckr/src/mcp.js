@@ -23,6 +23,7 @@ const TURN_PROPS = {
   cache_write_5m_tokens: { type: 'integer', minimum: 0, description: 'Tokens written to a 5 minute cache (OpenAI cache writes go here)' },
   cache_write_1h_tokens: { type: 'integer', minimum: 0, description: 'Tokens written to a 1 hour cache' },
   reasoning_tokens: { type: 'integer', minimum: 0, description: 'Reasoning tokens, informational (already inside output)' },
+  cache_estimated: { type: 'boolean', description: 'Set true when the cache split was computed by the sender, not measured from the provider (e.g. Muse: the runtime reports input/output per turn but no cache breakdown, so the repeated prefix is the cache read and the growth since the previous turn is fresh input). Rates stay live either way; the flag labels the split, never the price.' },
   at: { type: 'string', description: 'When the turn ran (ISO 8601). Defaults to now; picks the dated price that applied then.' },
 };
 
@@ -176,6 +177,7 @@ function turnText(p) {
         ? `${p.turn.model}: unpriced. ${p.reason}`
         : `${p.price.display}: ${usd(p.cost_usd)}${p.status === 'partial' ? ` (no published rate for ${p.unpriced_components.join(', ')})` : ''}`;
   const lines = [head, `Tokens: ${n(t.input)} in, ${n(t.cache_read)} cache read, ${n(t.cache_write_5m + t.cache_write_1h)} cache write, ${n(t.output)} out (${n(p.total_tokens)} total)`];
+  if (p.turn.cache_estimated) lines.push('Cache split estimated, not provider-measured.');
   if (p.cache_hit_rate !== null) lines.push(`Cache hit rate ${(p.cache_hit_rate * 100).toFixed(1)}%${p.cache_savings_usd ? `, saved ${usd(p.cache_savings_usd)}` : ''}`);
   if (p.components && Object.keys(p.components).length)
     lines.push(`Breakdown: ${Object.entries(p.components).map(([k, c]) => `${k} ${usd(c.usd)}`).join(', ')}`);
