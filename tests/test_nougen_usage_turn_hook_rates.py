@@ -5,15 +5,16 @@ import json
 import os
 import pathlib
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
 from unittest import mock
 
 
-def _load_hook():
-    path = pathlib.Path(__file__).resolve().parents[1] / "workers" / "trckr" / "hooks" / "nougen_usage_turn_hook.py"
-    spec = importlib.util.spec_from_file_location("nougen_usage_turn_hook_rates", path)
+def _load_hook(name="nougen_usage_turn_hook"):
+    path = pathlib.Path(__file__).resolve().parents[1] / "workers" / "trckr" / "hooks" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"{name}_rates", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -89,6 +90,21 @@ class RatesTest(unittest.TestCase):
                     mock.patch.object(urllib.request, "urlopen", side_effect=urllib.error.URLError("down")):
                 table = hook._load_price_table()
             self.assertEqual(table["providers"], TABLE["providers"])
+            self.assertEqual(json.loads(cache.read_text(encoding="utf-8"))["_read"], 0)
+
+    def test_failed_hook_fetch_does_not_stop_the_watcher_refreshing(self):
+        watch = _load_hook("trckr_watch")
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = pathlib.Path(tmp) / "prices.json"
+            with mock.patch.object(hook, "PRICE_CACHE", cache),                     mock.patch.object(urllib.request, "urlopen", side_effect=urllib.error.URLError("down")):
+                self.assertIsNone(hook._load_price_table())
+            self.assertFalse(cache.exists())
+            up = mock.MagicMock()
+            up.return_value.__enter__.return_value.read.return_value = json.dumps(TABLE).encode()
+            with mock.patch.object(watch, "HOME", pathlib.Path(tmp)),                     mock.patch.object(urllib.request, "urlopen", up):
+                index = watch.prices(time.time())
+            self.assertEqual(up.call_count, 1)
+            self.assertIn("gemini-3-8-flash", index)
 
 
 if __name__ == "__main__":

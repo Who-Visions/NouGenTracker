@@ -193,15 +193,28 @@ def _load_price_table() -> dict[str, Any] | None:
     now = time.time()
     if data is not None and now - float(data.get("_read") or 0) <= PRICE_TTL_S:
         return data
+    # The hook keeps its own backoff mark. trckr_watch.py reads the shared cache's _read
+    # as "refreshed", so a failed fetch must never write or re-stamp that file.
+    retry = cache.with_name("prices.hook-retry")
+    try:
+        if 0 <= now - float(retry.read_text(encoding="utf-8")) <= PRICE_TTL_S:
+            return data
+    except (OSError, ValueError):
+        pass
     try:
         req = urllib.request.Request(PRICES_URL, headers={"User-Agent": "NouGenTrckrHook/1.2"})
         with urllib.request.urlopen(req, timeout=PRICE_TIMEOUT_S) as resp:
             fresh = json.loads(resp.read().decode("utf-8"))
         if not isinstance(fresh, dict) or not fresh.get("providers"):
-            return data
+            raise ValueError("price board has no providers")
     except Exception:
         # Back off for a full TTL so an offline machine does not wait on every turn.
-        fresh = data or {"providers": []}
+        try:
+            retry.parent.mkdir(parents=True, exist_ok=True)
+            retry.write_text(str(now), encoding="utf-8")
+        except OSError:
+            pass
+        return data
     fresh["_read"] = now
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
