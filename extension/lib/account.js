@@ -90,11 +90,14 @@
       for (const r of rows || []) { read += r.cache_read || 0; prompt += (r.input || 0) + (r.cache_read || 0) + (r.cache_write || 0); }
       return prompt ? read / prompt : null;
     };
+    const all = budgets.budgets || [];
     return {
       at: now.toISOString(),
-      today: { ...today.totals, cache_rate: hit(today.rows), models: (today.rows || []).slice(0, 4) },
+      today: { ...today.totals, cache_rate: hit(today.rows), models: (today.rows || []).slice(0, 4), more_models: (today.rows || []).slice(4).length },
       week: { ...week.totals, cache_rate: hit(week.rows), days: week.rows || [] },
-      budgets: (budgets.budgets || []).slice(0, 6),
+      budgets: all.slice(0, 6),
+      budget_count: all.length,
+      budgets_over: all.filter((b) => b.state === 'over').length,
     };
   }
 
