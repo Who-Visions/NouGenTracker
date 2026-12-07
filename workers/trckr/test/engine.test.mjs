@@ -28,6 +28,18 @@ test('a Claude turn is priced per component from the page, with provenance', asy
   assert.ok(Math.abs(p.cache_hit_rate - 50_000 / 53_000) < 1e-12);
 });
 
+test('a model missing from the page read at the turn is priced from the later read that lists it', async () => {
+  const band = { min_prompt_tokens: null, max_prompt_tokens: null, valid_from: null, valid_until: null, input: 3, output: 15, cache_read: 0.15, cache_write_5m: null, cache_write_1h: null };
+  const old = { snapshot_id: 'a', source: 'google', models: [] };
+  const later = { snapshot_id: 'b', source: 'google', models: [{ provider: 'google', model: 'gemini-4-neon', display: 'Gemini 4 Neon', bands: [band] }] };
+  const store = { snapshotAt: async () => old, earliestSnapshot: async () => old, latestSnapshot: async () => later };
+  const p = await priceTurn(store, { provider: 'google', model: 'gemini-4-neon-low', at: '2026-12-03T00:00:00Z', input_tokens: 1_000_000, output_tokens: 0 });
+  assert.equal(p.status, 'priced');
+  assert.equal(p.cost_usd, 3);
+  assert.equal(p.price.ref.snapshot_id, 'b');
+  assert.match(p.price.basis, /later read/);
+});
+
 test('prompt-size tier: the same model bills a long prompt at the long rate', async () => {
   const store = await loaded();
   const short = await priceTurn(store, { provider: 'anthropic', model: 'claude-haiku-5-5', at: '2026-11-24T04:00:00Z', input_tokens: 100_000, output_tokens: 1000 });
