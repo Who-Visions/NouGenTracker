@@ -1,0 +1,139 @@
+"""Tests for trckr_stop_hook against a local fake /v1/turns server. Run: python -m unittest -v"""
+import importlib
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+
+class Fake(BaseHTTPRequestHandler):
+    calls, reject, fail = [], set(), [0]
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if Fake.fail[0]:
+            Fake.fail[0] -= 1
+            self.send_response(503)
+            self.end_headers()
+            return
+        Fake.calls.append(body["turns"])
+        out = {"turns": [{"request_id": t["request_id"], "ok": t["request_id"] not in Fake.reject} for t in body["turns"]]}
+        data = json.dumps(out).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+def row(rid, model="claude-opus-5-5", cache_read=100):
+    return json.dumps({"type": "assistant", "requestId": rid, "timestamp": "2026-12-07T00:00:00Z",
+                       "message": {"model": model, "usage": {"input_tokens": 2, "output_tokens": 5,
+                                   "cache_read_input_tokens": cache_read,
+                                   "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 7}}}}) + "\n"
+
+
+class HookTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = HTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        os.environ.update(TRCKR_URL=f"http://127.0.0.1:{self.srv.server_port}", TRCKR_STATE_DIR=str(d / "state"), TRCKR_LANE="t")
+        sys.path.insert(0, str(HERE))
+        self.h = importlib.reload(importlib.import_module("trckr_stop_hook"))
+        Fake.calls.clear(); Fake.reject.clear(); Fake.fail[0] = 0
+        self.tx = d / "s1.jsonl"
+        self.hook = {"session_id": "s1", "transcript_path": str(self.tx)}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def sent_ids(self):
+        return [t["request_id"] for c in Fake.calls for t in c]
+
+    def test_dedupes_repeated_blocks_and_batches(self):
+        self.tx.write_text("".join(row(f"r{i}") + row(f"r{i}", cache_read=999) for i in range(45)))
+        self.assertEqual(self.h.run(self.hook, "k"), 45)
+        self.assertEqual([len(c) for c in Fake.calls], [20, 20, 5])
+        self.assertEqual(Fake.calls[0][0]["cache_read_tokens"], 999)  # last usage wins
+        self.assertEqual(Fake.calls[0][0]["cache_write_1h_tokens"], 7)
+
+    def test_incremental_only_posts_new_turns(self):
+        self.tx.write_text(row("a") + row("b"))
+        self.h.run(self.hook, "k")
+        with self.tx.open("a") as fh:
+            fh.write(row("c"))
+        self.h.run(self.hook, "k")
+        self.assertEqual(self.sent_ids(), ["a", "b", "c"])
+
+    def test_partial_trailing_line_waits(self):
+        full = row("a")
+        self.tx.write_text(row("z") + full[:20])
+        self.h.run(self.hook, "k")
+        with self.tx.open("a") as fh:
+            fh.write(full[20:])
+        self.h.run(self.hook, "k")
+        self.assertEqual(self.sent_ids(), ["z", "a"])
+
+    def test_outage_queues_then_drains(self):
+        self.tx.write_text(row("a") + row("b"))
+        Fake.fail[0] = 2  # first try and its retry both 503
+        self.assertEqual(self.h.run(self.hook, "k"), 0)
+        self.assertTrue(any("post failed" in l for l in (Path(os.environ["TRCKR_STATE_DIR"]) / "trckr_hook.log").read_text().splitlines()))
+        self.assertEqual(self.h.run(self.hook, "k"), 2)
+        self.assertEqual(self.sent_ids(), ["a", "b"])
+
+    def test_transient_error_retried_in_same_run(self):
+        self.tx.write_text(row("a"))
+        Fake.fail[0] = 1
+        self.assertEqual(self.h.run(self.hook, "k"), 1)
+
+    def test_rejected_turn_retried_then_dropped(self):
+        self.tx.write_text(row("good") + row("bad"))
+        Fake.reject.add("bad")
+        for _ in range(4):
+            self.h.run(self.hook, "k")
+        self.assertEqual(self.sent_ids().count("bad"), 3)
+        self.assertEqual(self.sent_ids().count("good"), 1)
+        self.assertNotIn("_tries", json.dumps(Fake.calls))
+
+    def test_budget_leaves_rest_for_next_run(self):
+        self.tx.write_text("".join(row(f"r{i}") for i in range(30)))
+        ticks = iter([0, 0, 999])  # deadline, batch 1, then out of time
+        self.assertEqual(self.h.run(self.hook, "k", now=lambda: next(ticks, 999)), 20)
+        self.assertEqual(self.h.run(self.hook, "k"), 10)
+
+    def test_subagent_transcripts_included(self):
+        self.tx.write_text(row("main"))
+        sub = self.tx.with_suffix("") / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-1.jsonl").write_text(row("sub"))
+        self.h.run(self.hook, "k")
+        self.assertEqual(sorted(self.sent_ids()), ["main", "sub"])
+
+    def test_truncated_file_rereads(self):
+        self.tx.write_text(row("a") + row("b"))
+        self.h.run(self.hook, "k")
+        self.tx.write_text(row("c"))
+        self.h.run(self.hook, "k")
+        self.assertEqual(self.sent_ids(), ["a", "b", "c"])
+
+
+if __name__ == "__main__":
+    unittest.main()
