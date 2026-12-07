@@ -266,6 +266,7 @@ def test_network_discipline_one_fetch_attempt_per_vendor():
 
     # Store original vendor sources
     orig_sources = list(pricing_live.VENDOR_SOURCES)
+    orig_urlopen = pricing_live.urllib.request.urlopen
     try:
         # Mock urllib to count calls
         import urllib.request
@@ -287,6 +288,7 @@ def test_network_discipline_one_fetch_attempt_per_vendor():
         assert call_counts["anthropic"] == first_count
     finally:
         pricing_live.VENDOR_SOURCES = orig_sources
+        pricing_live.urllib.request.urlopen = orig_urlopen
 
 
 # --- 4. Integration with token_tracker ---------------------------------------

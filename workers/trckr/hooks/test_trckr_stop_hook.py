@@ -8,6 +8,10 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import urllib.request
+
+# Captured at collection, before any other test can monkeypatch it process-wide.
+REAL_URLOPEN = urllib.request.urlopen
 
 HERE = Path(__file__).parent
 
@@ -60,6 +64,7 @@ class HookTest(unittest.TestCase):
         os.environ.update(TRCKR_URL=f"http://127.0.0.1:{self.srv.server_port}", TRCKR_STATE_DIR=str(d / "state"), TRCKR_LANE="t")
         sys.path.insert(0, str(HERE))
         self.h = importlib.reload(importlib.import_module("trckr_stop_hook"))
+        urllib.request.urlopen = REAL_URLOPEN
         Fake.calls.clear(); Fake.reject.clear(); Fake.fail[0] = 0
         self.tx = d / "s1.jsonl"
         self.hook = {"session_id": "s1", "transcript_path": str(self.tx)}
