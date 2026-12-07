@@ -6,6 +6,7 @@
 // callback; Trckr sends Google that callback with state prefixed "trckr~", and Eye relays the browser
 // to https://trckr.nougenai.com/oauth/google/callback unchanged (Eye's CALLBACK_RELAYS).
 import { connectedPage, consentPage, deniedPage, loginPage } from './pages.js';
+import { publishedClients, staticClient } from './staticClients.js';
 
 const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
@@ -161,6 +162,7 @@ export function createAuth({ base, googleId, googleSecret, allowedEmails, signin
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
       scopes_supported: ['trckr'],
+      nougen_published_clients: publishedClients(),
     },
   };
   metadata['/.well-known/openid-configuration'] = metadata['/.well-known/oauth-authorization-server'];
@@ -187,11 +189,13 @@ export function createAuth({ base, googleId, googleSecret, allowedEmails, signin
 
     if (url.pathname === '/authorize') {
       const p = url.searchParams;
-      let client;
-      try {
-        client = await read('client', p.get('client_id'));
-      } catch {
-        return json(400, { error: 'invalid_client' });
+      let client = staticClient(p.get('client_id'), p.get('redirect_uri'));
+      if (!client) {
+        try {
+          client = await read('client', p.get('client_id'));
+        } catch {
+          return json(400, { error: 'invalid_client' });
+        }
       }
       if (!client.uris.includes(p.get('redirect_uri'))) return json(400, { error: 'invalid_redirect_uri' });
       if (!p.get('code_challenge') || p.get('code_challenge_method') !== 'S256') return json(400, { error: 'invalid_request' });
