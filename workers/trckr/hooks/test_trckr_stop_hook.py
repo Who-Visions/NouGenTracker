@@ -73,7 +73,7 @@ class HookTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def hook_log(self):
-        p = Path(os.environ["TRCKR_STATE_DIR"]) / "trckr_hook.log"
+        p = Path(os.environ["TRCKR_STATE_DIR"]) / "errors.log"
         return p.read_text() if p.exists() else ""
 
     def sent_ids(self):
@@ -107,7 +107,7 @@ class HookTest(unittest.TestCase):
         self.tx.write_text(row("a") + row("b"))
         Fake.fail[0] = 2  # first try and its retry both 503
         self.assertEqual(self.h.run(self.hook, "k"), 0)
-        self.assertTrue(any("post failed" in l for l in (Path(os.environ["TRCKR_STATE_DIR"]) / "trckr_hook.log").read_text().splitlines()))
+        self.assertTrue(any("post failed" in l for l in (Path(os.environ["TRCKR_STATE_DIR"]) / "errors.log").read_text().splitlines()))
         self.assertEqual(self.h.run(self.hook, "k"), 2)
         self.assertEqual(self.sent_ids(), ["a", "b"])
 

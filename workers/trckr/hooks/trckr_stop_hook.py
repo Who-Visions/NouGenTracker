@@ -6,7 +6,7 @@ Install: copy to ~/.claude/hooks/, add to ~/.claude/settings.json:
      "command": "python3 ~/.claude/hooks/trckr_stop_hook.py"}]}]}}
 Env: TRCKR_INGEST_KEY (from Keymaker), optional TRCKR_URL (default https://trckr.nougenai.com),
      TRCKR_LANE (default <hostname>-claude-code), TRCKR_STATE_DIR (default ~/.claude/trckr),
-     TRCKR_BUDGET_S (default 45: wall-clock seconds one run may spend before leaving the rest
+     TRCKR_BATCH (default 20), TRCKR_TIMEOUT_S (default 30 per request), TRCKR_BUDGET_S (default 45: wall-clock seconds one run may spend before leaving the rest
      for the next turn).
 
 One turn = one API request (requestId). The transcript repeats a request's usage on every content
@@ -22,7 +22,7 @@ What makes it safe to run on every turn of a long session:
 - Subagents: Claude Code writes subagent transcripts to <session>/subagents/*.jsonl; those
   requests are billed too and are posted under the same session.
 - Never blocks the session: it always exits 0, but the last failure is written to
-  <state>/trckr_hook.log so a silent outage can be seen.
+  <state>/errors.log so a silent outage can be seen.
 """
 import json
 import os
@@ -34,12 +34,9 @@ import urllib.request
 from pathlib import Path
 
 URL = os.environ.get("TRCKR_URL", "https://trckr.nougenai.com").rstrip("/") + "/v1/turns"
-BATCH = int(os.environ.get("TRCKR_BATCH", "25"))
-TIMEOUT_S = float(os.environ.get("TRCKR_TIMEOUT_S", "20"))
-BUDGET_S = float(os.environ.get("TRCKR_BUDGET_S", "45"))
 STATE = Path(os.environ.get("TRCKR_STATE_DIR", Path.home() / ".claude" / "trckr"))
-BATCH = 20
-REQUEST_TIMEOUT_S = 30
+BATCH = int(os.environ.get("TRCKR_BATCH", "20"))
+REQUEST_TIMEOUT_S = float(os.environ.get("TRCKR_TIMEOUT_S", "30"))
 BUDGET_S = float(os.environ.get("TRCKR_BUDGET_S", "45"))
 TRANSIENT = {408, 425, 429, 500, 502, 503, 504}
 
@@ -154,7 +151,7 @@ def log(msg):
     try:
         STATE.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        with (STATE / "trckr_hook.log").open("a", encoding="utf-8") as fh:
+        with (STATE / "errors.log").open("a", encoding="utf-8") as fh:
             fh.write(f"{stamp} {msg}\n")
     except OSError:
         pass
