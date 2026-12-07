@@ -184,3 +184,17 @@ test('GET /help describes the server from the live tool list and needs no auth',
   const post = await call('/help', { method: 'POST' });
   assert.notEqual(post.status, 200);
 });
+
+test('published client ids: nougen-muse authorizes without /register, wrong host is refused', async () => {
+  const { call } = await setup();
+  const meta = await (await call('/.well-known/oauth-authorization-server')).json();
+  assert.deepEqual(Object.keys(meta.nougen_published_clients), ['nougen-muse', 'nougen-claude', 'nougen-chatgpt', 'nougen-local']);
+  const challenge = createHash('sha256').update('v'.repeat(64)).digest('base64url');
+  const q = (client_id, redirect_uri) => new URLSearchParams({ client_id, redirect_uri, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256' });
+  const ok = await call(`/authorize?${q('nougen-muse', 'https://app.muse.ai/oauth/callback')}`);
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /Continue with Google/);
+  assert.equal((await call(`/authorize?${q('nougen-muse', 'https://evil.example/cb')}`)).status, 400);
+  assert.equal((await call(`/authorize?${q('nougen-local', 'http://127.0.0.1:9000/cb')}`)).status, 200);
+  assert.equal((await call(`/authorize?${q('toString', 'https://claude.ai/cb')}`)).status, 400);
+});
