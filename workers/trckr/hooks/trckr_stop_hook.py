@@ -19,9 +19,9 @@ import urllib.request
 from pathlib import Path
 
 URL = os.environ.get("TRCKR_URL", "https://trckr.nougenai.com").rstrip("/") + "/v1/turns"
-BATCH = 25
-TIMEOUT_S = 20
-BUDGET_S = 45
+BATCH = int(os.environ.get("TRCKR_BATCH", "25"))
+TIMEOUT_S = float(os.environ.get("TRCKR_TIMEOUT_S", "20"))
+BUDGET_S = float(os.environ.get("TRCKR_BUDGET_S", "45"))
 STATE = Path(os.environ.get("TRCKR_STATE_DIR", Path.home() / ".claude" / "trckr"))
 
 
@@ -83,6 +83,8 @@ def main():
     deadline = time.monotonic() + BUDGET_S
     for i in range(0, len(new), BATCH):
         if time.monotonic() > deadline:
+            with (STATE / "errors.log").open("a") as fh:
+                fh.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} budget: deferred {len(new) - i} turn(s) to the next Stop\n")
             return
         batch = new[i : i + BATCH]
         req = urllib.request.Request(
