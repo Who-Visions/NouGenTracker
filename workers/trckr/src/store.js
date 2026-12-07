@@ -129,9 +129,13 @@ export function createStore(db) {
             AND (t.plan IS NOT NULL OR NOT EXISTS (
                   SELECT 1 FROM turns s WHERE s.owner = t.owner AND s.lane = t.lane
                      AND COALESCE(s.session_id, '') = COALESCE(t.session_id, '') AND s.status = 'shadow'))
-          ORDER BY t.at LIMIT ?`,
+          ORDER BY t.reprice_tried_at IS NOT NULL, t.reprice_tried_at, t.at LIMIT ?`,
         limit,
       );
+    },
+    // Stamp the turns the re-pricer looked at but could not price, so the next pass starts with others.
+    async markRepriceTried(ids, at = new Date().toISOString()) {
+      for (const id of ids) await run('UPDATE turns SET reprice_tried_at = ? WHERE id = ?', at, id);
     },
 
     async listTurns(owner, { session_id, lane, since, until, limit = 50 } = {}) {

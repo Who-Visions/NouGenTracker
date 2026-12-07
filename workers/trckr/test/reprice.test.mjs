@@ -43,3 +43,15 @@ test('a legacy row with no plan, in a session that has free-plan turns, is not g
   assert.deepEqual(await repriceUnpriced(store), { checked: 0, repriced: 0 });
   assert.equal(await status(store, 'l', 'r1'), 'unpriced');
 });
+
+test('turns that never price cannot starve newer ones: least recently tried goes first', async () => {
+  const store = freshStore();
+  // Two old turns no page will ever list, then a newer one whose price appears later.
+  await record(store, 'l', 'old1', turn({ model: 'never-listed-a', at: '2026-11-20T00:00:00Z' }));
+  await record(store, 'l', 'old2', turn({ model: 'never-listed-b', at: '2026-11-21T00:00:00Z' }));
+  await record(store, 'l', 'new', turn());
+  await refreshAll(store, { fetchImpl: fixtureFetch(), now: clock('2026-11-24T03:00:00Z') });
+  assert.deepEqual(await repriceUnpriced(store, { limit: 2 }), { checked: 2, repriced: 0 }, 'oldest two first, both hopeless');
+  assert.deepEqual(await repriceUnpriced(store, { limit: 2 }), { checked: 2, repriced: 1 }, 'untried turn now goes first');
+  assert.equal(await status(store, 'l', 'new'), 'priced');
+});
