@@ -19,6 +19,8 @@ from pathlib import Path
 
 URL = os.environ.get("TRCKR_URL", "https://trckr.nougenai.com").rstrip("/") + "/v1/turns"
 STATE = Path(os.environ.get("TRCKR_STATE_DIR", Path.home() / ".claude" / "trckr"))
+# Ingest costs ~0.13s per turn server-side; 200 turns with a 5s timeout always failed on a backlog.
+BATCH = 20
 
 
 def turns_from_transcript(path, session_id, lane):
@@ -73,15 +75,15 @@ def main():
     new = [t for t in turns_from_transcript(transcript, session_id, lane) if t["request_id"] not in sent]
     if not new:
         return
-    for i in range(0, len(new), 200):
-        batch = new[i : i + 200]
+    for i in range(0, len(new), BATCH):
+        batch = new[i : i + BATCH]
         req = urllib.request.Request(
             URL,
             data=json.dumps({"turns": batch}).encode(),
             headers={"authorization": f"Bearer {key}", "content-type": "application/json", "user-agent": "trckr-stop-hook/1"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             if resp.status != 200:
                 return
         with sent_file.open("a") as fh:
