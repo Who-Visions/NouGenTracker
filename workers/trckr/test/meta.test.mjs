@@ -85,3 +85,12 @@ test('a live read of the Meta page wins, and a later failed fetch does not swap 
   assert.equal(snap.source_url, 'https://dev.meta.ai/models/muse-spark');
   assert.equal(snap.parser.endsWith('+pinned'), false);
 });
+
+test('the hyphenated meta-muse-spark spelling prices like muse-spark', async () => {
+  const store = await loaded();
+  for (const model of ['meta-muse-spark', 'meta-muse-spark-1.3']) {
+    const p = await priceTurn(store, { model, at: '2026-12-04T23:00:00Z', input_tokens: 1_000_000, output_tokens: 0 });
+    assert.equal(p.status, 'priced', model);
+    assert.equal(p.cost_usd, 1.25, model);
+  }
+});
