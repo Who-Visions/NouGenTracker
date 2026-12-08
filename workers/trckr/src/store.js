@@ -42,6 +42,20 @@ export const easternDay = (iso) => ET_DAY.format(new Date(iso));
 // create, so it cannot drift in either direction.
 export const REQUIRED_TABLES = ['turns', 'snapshots', 'snapshot_reads', 'ingest_keys', 'settings', 'budgets', 'budget_events', 'fetch_log'];
 
+// The stored numbers of a turn row, shaped for a caller's response.
+function retainedView(r) {
+  return {
+    lane: r.lane, session_id: r.session_id, model: r.model, provider: r.provider, at: r.at, status: r.status,
+    cost_usd: r.cost_nano === null ? null : nanoToUsd(r.cost_nano),
+    tokens: {
+      input: r.input_tokens, output: r.output_tokens, cache_read: r.cache_read_tokens,
+      cache_write_5m: r.cache_write_5m_tokens, cache_write_1h: r.cache_write_1h_tokens, reasoning: r.reasoning_tokens,
+    },
+    unknown: r.unknown_json ? JSON.parse(r.unknown_json) : [],
+    snapshot_id: r.snapshot_id, source_url: r.source_url, fetched_at: r.price_fetched_at,
+  };
+}
+
 export function createStore(db) {
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
@@ -118,16 +132,23 @@ export function createStore(db) {
       let id = (await sha256Hex(`${owner}|${meta.lane}|${request_id}`)).slice(0, 32);
       let rowRequestId = request_id;
       let reconciledRequestId = null;
+      let reconciledLane = null;
+      let supersededId = null;
       if (accounting === 'verified') {
         const target = meta.reconciles
           ? await first("SELECT id, request_id FROM turns WHERE owner = ? AND receipt_id = ? AND accounting IN ('estimated', 'reconciled')", owner, meta.reconciles)
-          : await first("SELECT id, request_id FROM turns WHERE owner = ? AND reconciled_request_id = ? AND accounting = 'reconciled'", owner, request_id);
+          : await first("SELECT id, request_id FROM turns WHERE owner = ? AND reconciled_lane = ? AND reconciled_request_id = ? AND accounting = 'reconciled'", owner, meta.lane, request_id);
         if (meta.reconciles && !target) throw new Error(`no estimated turn with receipt ${meta.reconciles}`);
         if (target && target.id !== id) {
+          // The provider turn may already sit on its own lane + request_id as a plain verified row;
+          // fold it into the receipt target so only one billed row remains.
+          const own = await first("SELECT id FROM turns WHERE id = ? AND accounting = 'verified'", id);
+          if (own) supersededId = own.id;
           id = target.id;
           rowRequestId = target.request_id;
           accounting = 'reconciled';
           reconciledRequestId = request_id;
+          reconciledLane = meta.lane;
         }
       }
       const estimated = accounting === 'estimated';
@@ -136,12 +157,12 @@ export function createStore(db) {
       const high = estimated ? meta.cost_high_nano ?? cost : null;
       const unknown = meta.unknown?.length ? JSON.stringify(meta.unknown) : null;
       const receipt = `ngr_${id.slice(0, 24)}`;
-      await run(
+      const upsert = db.prepare(
         `INSERT INTO turns (id, owner, lane, session_id, request_id, client, provider, model, at,
            input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
            status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at, plan,
-           accounting, unknown_json, cost_low_nano, cost_high_nano, receipt_id, reconciled_request_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           accounting, unknown_json, cost_low_nano, cost_high_nano, receipt_id, reconciled_request_id, reconciled_lane)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            session_id = excluded.session_id, client = excluded.client, provider = excluded.provider, model = excluded.model, at = excluded.at,
            input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, cache_read_tokens = excluded.cache_read_tokens,
@@ -156,19 +177,27 @@ export function createStore(db) {
            cost_high_nano = CASE WHEN excluded.accounting = 'estimated' THEN excluded.cost_high_nano END,
            receipt_id = COALESCE(turns.receipt_id, excluded.receipt_id),
            reconciled_request_id = COALESCE(excluded.reconciled_request_id, turns.reconciled_request_id,
-             CASE WHEN turns.accounting = 'estimated' AND excluded.accounting = 'verified' THEN excluded.request_id END)
+             CASE WHEN turns.accounting = 'estimated' AND excluded.accounting = 'verified' THEN excluded.request_id END),
+           reconciled_lane = COALESCE(excluded.reconciled_lane, turns.reconciled_lane,
+             CASE WHEN turns.accounting = 'estimated' AND excluded.accounting = 'verified' THEN excluded.lane END)
          -- A late resend of an estimate never overwrites the verified numbers that reconciled it.
          WHERE NOT (turns.accounting = 'reconciled' AND excluded.accounting = 'estimated')`,
+      ).bind(
         id, owner, meta.lane, meta.session_id || null, rowRequestId, meta.client || null,
         p.price?.provider || t.provider || null, t.model, t.at,
         t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_5m_tokens, t.cache_write_1h_tokens, t.reasoning_tokens,
         p.status, cost, p.cache_savings_usd ? Math.round(p.cache_savings_usd * 1e9) : 0,
         p.price?.ref?.snapshot_id || null, p.price?.ref?.source_url || null, p.price?.ref?.fetched_at || null,
         p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(), t.plan || null,
-        accounting, unknown, low, high, receipt, reconciledRequestId,
+        accounting, unknown, low, high, receipt, reconciledRequestId, reconciledLane,
       );
-      const row = await first('SELECT accounting, receipt_id FROM turns WHERE id = ?', id);
-      return { id, request_id: rowRequestId, accounting: row?.accounting || accounting, receipt_id: row?.receipt_id || receipt };
+      if (supersededId) await db.batch([db.prepare('DELETE FROM turns WHERE id = ?').bind(supersededId), upsert]);
+      else await upsert.run();
+      const row = await first('SELECT * FROM turns WHERE id = ?', id);
+      const out = { id, request_id: rowRequestId, accounting: row?.accounting || accounting, receipt_id: row?.receipt_id || receipt };
+      // A late estimate replay was ignored: report what the row actually holds, not the replay's numbers.
+      if (row && accounting === 'estimated' && row.accounting === 'reconciled') out.retained = retainedView(row);
+      return out;
     },
 
     // Turns saved while their model had no price. Legacy rows (no plan stored) from a session that

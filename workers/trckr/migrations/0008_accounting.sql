@@ -12,6 +12,8 @@ ALTER TABLE turns ADD COLUMN cost_high_nano INTEGER;
 ALTER TABLE turns ADD COLUMN receipt_id TEXT;
 -- The provider request id of the verified turn that reconciled this row.
 ALTER TABLE turns ADD COLUMN reconciled_request_id TEXT;
+-- The lane that verified turn arrived on: lane + request_id is the provider turn's identity.
+ALTER TABLE turns ADD COLUMN reconciled_lane TEXT;
 
 -- Backfill: rows the data already marks as locally counted are estimates. The Chrome extension
 -- uploads as client "trckr-ext-est" with request ids "ext:..."; the Antigravity hook posts lane
@@ -22,4 +24,4 @@ UPDATE turns SET cost_low_nano = cost_nano, cost_high_nano = cost_nano WHERE acc
 UPDATE turns SET receipt_id = 'ngr_' || substr(id, 1, 24) WHERE receipt_id IS NULL;
 
 CREATE INDEX IF NOT EXISTS turns_owner_receipt ON turns (owner, receipt_id);
-CREATE INDEX IF NOT EXISTS turns_owner_reconciled ON turns (owner, reconciled_request_id);
+CREATE INDEX IF NOT EXISTS turns_owner_reconciled ON turns (owner, reconciled_lane, reconciled_request_id);
