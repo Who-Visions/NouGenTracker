@@ -81,10 +81,26 @@ const cookieFrom = (req) =>
     .map((c) => c.trim().split('='))
     .find(([k]) => k === SESSION_COOKIE)?.[1] || '';
 
-export function createAuth({ base, googleId, googleSecret, allowedEmails, signingSecret, googleRedirect, googleExchange, now = () => Date.now() }) {
+// Open sign-up: any verified Google account gets in, each in a tenant of its own derived from the
+// email, so outsiders never see the fleet's rows. Allowlisted accounts keep the fleet tenant.
+export async function tenantIdFor(email) {
+  return `u_${(await sha256b64u(String(email).trim().toLowerCase())).slice(0, 16)}`;
+}
+
+export function createAuth({ base, googleId, googleSecret, allowedEmails, signingSecret, googleRedirect, googleExchange, openSignup = false, fleetTenant = 'nougen', now = () => Date.now() }) {
   if (!signingSecret) throw new Error('TRCKR_SIGNING_SECRET is not set');
   const allowed = new Set(String(allowedEmails || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean));
   const isAllowed = (email) => typeof email === 'string' && allowed.has(email.toLowerCase());
+  const looksLikeEmail = (email) => typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
+  // Who may hold a session or token. Tokens are minted only after Google says the email is verified.
+  const canUse = (email) => isAllowed(email) || (!!openSignup && looksLikeEmail(email));
+  // The tenant an account's rows live under: the fleet's for allowlisted accounts, its own otherwise.
+  async function identity(email) {
+    if (!canUse(email)) return null;
+    const lower = email.toLowerCase();
+    const fleet = isAllowed(lower);
+    return { email: lower, fleet, tenant: fleet ? fleetTenant : await tenantIdFor(lower) };
+  }
   const redirect = googleRedirect || `${base}/oauth/google/callback`;
   const relayed = !redirect.startsWith(`${base}/`);
   let keyP;
@@ -206,10 +222,10 @@ export function createAuth({ base, googleId, googleSecret, allowedEmails, signin
       try {
         known = (await read('session', cookieFrom(req))).email;
       } catch {}
-      if (isAllowed(known)) {
+      if (canUse(known)) {
         return html(200, consentPage({ app, email: known, token: await sign('consent', { ...flow, email: known }, '10m'), switchHref: google }));
       }
-      return html(googleReady ? 200 : 503, loginPage({ app, googleHref: googleReady ? google : null }));
+      return html(googleReady ? 200 : 503, loginPage({ app, googleHref: googleReady ? google : null, open: !!openSignup }));
     }
 
     if (url.pathname === '/oauth/google/callback') {
@@ -230,7 +246,7 @@ export function createAuth({ base, googleId, googleSecret, allowedEmails, signin
       try {
         identity = await exchange(url.searchParams.get('code'));
       } catch {}
-      if (!identity.email_verified || !isAllowed(identity.email)) return html(403, deniedPage());
+      if (!identity.email_verified || !canUse(identity.email)) return html(403, deniedPage());
       const cookie = await sessionCookie(identity.email);
       if (web) return new Response(null, { status: 302, headers: { location: safeNext(web.next), 'cache-control': 'no-store', 'set-cookie': cookie } });
       const token = await sign('consent', { app: flow.app, email: identity.email, challenge: flow.challenge, redirect: flow.redirect, state: flow.state }, '10m');
@@ -260,7 +276,7 @@ export function createAuth({ base, googleId, googleSecret, allowedEmails, signin
       try {
         if (body.grant_type === 'refresh_token') {
           const { email } = await read('refresh', body.refresh_token);
-          if (!isAllowed(email)) throw new Error('not allowed');
+          if (!canUse(email)) throw new Error('not allowed');
           return json(200, await tokens(email));
         }
         const code = await read('code', body.code);
@@ -272,7 +288,7 @@ export function createAuth({ base, googleId, googleSecret, allowedEmails, signin
     }
 
     if (url.pathname === '/login') {
-      if (!googleReady) return html(503, loginPage({ app: 'the board', googleHref: null }));
+      if (!googleReady) return html(503, loginPage({ app: 'the board', googleHref: null, open: !!openSignup }));
       return new Response(null, { status: 302, headers: { location: googleUrl(await sign('web', { next: safeNext(url.searchParams.get('next')) }, '10m')), 'cache-control': 'no-store' } });
     }
     if (url.pathname === '/logout') {
@@ -281,27 +297,27 @@ export function createAuth({ base, googleId, googleSecret, allowedEmails, signin
     return null;
   }
 
-  // The signed-in allowed account for a bearer token, or null.
-  async function verify(req) {
+  // The signed-in account for a bearer token ({ email, tenant, fleet }), or null.
+  async function bearer(req) {
     const [scheme, jwt] = (req.headers.get('authorization') || '').split(' ');
     if (scheme !== 'Bearer' || !jwt) return null;
     try {
-      const { email } = await read('access', jwt);
-      return isAllowed(email) ? email.toLowerCase() : null;
+      return await identity((await read('access', jwt)).email);
     } catch {
       return null;
     }
   }
-
-  async function webSession(req) {
+  async function webIdentity(req) {
     try {
-      const { email } = await read('session', cookieFrom(req));
-      return isAllowed(email) ? email.toLowerCase() : null;
+      return await identity((await read('session', cookieFrom(req))).email);
     } catch {
       return null;
     }
   }
+  // Email-only forms, kept for callers that only need who is signed in.
+  const verify = async (req) => (await bearer(req))?.email || null;
+  const webSession = async (req) => (await webIdentity(req))?.email || null;
 
   const challengeFor = (pathname = '/') => `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${pathname.startsWith('/mcp') ? '/mcp' : ''}"`;
-  return { handle, verify, webSession, challengeFor, isAllowed, sign, read, owners: [...allowed] };
+  return { handle, verify, webSession, bearer, webIdentity, identity, challengeFor, isAllowed, canUse, openSignup: !!openSignup, sign, read, owners: [...allowed] };
 }

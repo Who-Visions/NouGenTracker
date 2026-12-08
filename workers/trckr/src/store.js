@@ -425,11 +425,11 @@ export function createStore(db) {
       return (await all("SELECT DISTINCT owner FROM budgets WHERE state != 'closed'")).map((r) => r.owner);
     },
 
-    async pendingBudgetAlerts(limit = 50) {
+    async pendingBudgetAlerts(limit = 50, owner = null) {
       return all(
         `SELECT e.*, b.label, b.stop_rule FROM budget_events e LEFT JOIN budgets b ON b.owner = e.owner AND b.session_id = e.session_id
-          WHERE e.kind = 'over' AND e.notified_at IS NULL ORDER BY e.id LIMIT ?`,
-        limit,
+          WHERE e.kind = 'over' AND e.notified_at IS NULL${owner ? ' AND e.owner = ?' : ''} ORDER BY e.id LIMIT ?`,
+        ...(owner ? [owner, limit] : [limit]),
       );
     },
 

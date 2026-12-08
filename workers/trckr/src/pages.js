@@ -79,7 +79,7 @@ function authPage(title, body, step = 0, head = '') {
 const GOOGLE_ICON =
   '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 
-export function loginPage({ app, googleHref }) {
+export function loginPage({ app, googleHref, open = false }) {
   return authPage(
     'Sign in to NouGen//Trckr',
     `<h1>Log in to NouGen//Trckr to link with ${esc(app)}</h1>
@@ -87,7 +87,7 @@ export function loginPage({ app, googleHref }) {
 ${
       googleHref
         ? `<a class="btn primary" href="${esc(googleHref)}"><span class="g">${GOOGLE_ICON}</span><span>Continue with Google</span></a>
-<p class="fine">No passwords or keys to paste. Only allowed accounts get in.</p>`
+<p class="fine">No passwords or keys to paste. ${open ? 'Any Google account works, and your numbers stay yours.' : 'Only allowed accounts get in.'}</p>`
         : `<p class="fine">Google sign-in isn't switched on for this Trckr yet. The owner adds the Google client to the Worker once, then this button appears.</p>`
     }`,
     1,
@@ -198,7 +198,7 @@ function topbar(active, user) {
   const link = (href, label) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}>${label}</a>`;
   return `<header class="top"><div class="mark" aria-hidden="true">N//T</div>
 <div class="brand">NouGen<b>//</b>Trckr<small>EVERY TURN, PRICED FROM THE SOURCE</small></div>
-<nav>${link('/', 'Board')}${link('/connect', 'Connect')}${user ? `<span class="pill"><span class="live" aria-hidden="true"></span>${esc(user)}</span><a href="/logout">Sign out</a>` : '<a href="/login">Sign in</a>'}</nav></header>`;
+<nav>${link('/', 'Board')}${link('/start', 'Start')}${link('/connect', 'Connect')}${user ? `<span class="pill"><span class="live" aria-hidden="true"></span>${esc(user)}</span><a href="/logout">Sign out</a>` : '<a href="/login">Sign in</a>'}</nav></header>`;
 }
 
 function bandLabel(b) {
@@ -298,7 +298,7 @@ ${feed}${sources}${board}`,
   );
 }
 
-export function connectView({ base, user }) {
+export function connectView({ base, user, open = false }) {
   const mcp = `${base}/mcp`;
   const steps = [
     ['Claude (claude.ai, Desktop, mobile)', `Settings, Connectors, Add custom connector. Paste the URL below, then sign in with Google.`, mcp],
@@ -316,7 +316,7 @@ export function connectView({ base, user }) {
   return boardPage(
     'Connect NouGen//Trckr',
     `${topbar('/connect', user)}
-<section class="hero"><h1>Connect <em>NouGen//Trckr</em></h1><p>One URL for every client. Sign in with Google; only allowed accounts get in.</p>
+<section class="hero"><h1>Connect <em>NouGen//Trckr</em></h1><p>One URL for every client. Sign in with Google; ${open ? 'any Google account works, and each one sees only its own numbers' : 'only allowed accounts get in'}.</p>
 <p class="url" style="margin-top:16px">${esc(mcp)}</p></section>
 <h2>Set up</h2><div class="panel"><ol class="steps">${steps
       .map(([h, p, code]) => `<li><h3>${esc(h)}</h3><p style="margin:0;color:var(--muted)">${esc(p)}</p><pre>${esc(code)}</pre></li>`)
@@ -336,3 +336,42 @@ export const TOOL_SUMMARY = [
   ['trckr_refresh', 'Re-read the provider pages now (unchanged pages write nothing)'],
   ['trckr_ingest_key', 'Mint a hook key for automatic per-turn capture (shown once, stored hashed)'],
 ];
+
+// ---- /start: the three-step walkthrough a salesperson can run with a prospect ---------------
+
+const STORE_PLACEHOLDER = 'https://chromewebstore.google.com/search/NouGen%20Trckr';
+
+export function startView({ base, extensionUrl }) {
+  const mcp = `${base}/mcp`;
+  const store = extensionUrl || STORE_PLACEHOLDER;
+  const steps = [
+    [
+      'Install the free Chrome extension',
+      `<p>Add <b>NouGen Trckr</b> to Chrome. It is free and it only reads the chat pages you open.</p>
+<p><a class="btn primary" style="max-width:340px" href="${esc(store)}" rel="noopener">Get it on the Chrome Web Store</a></p>
+${extensionUrl ? '' : '<p style="color:var(--dim)">The store listing is on its way. Until it is live, load it by hand: open <b>chrome://extensions</b>, switch on <b>Developer mode</b>, press <b>Load unpacked</b> and pick the extension folder your NouGen contact sent you.</p>'}`,
+    ],
+    [
+      'Connect it to your Google account',
+      `<p>Click the NouGen Trckr icon in the Chrome toolbar (pin it so it stays in view). Press <b>Connect Trckr</b> and sign in with Google. Any Google account works, and your numbers are yours alone: nobody else sees them.</p>`,
+    ],
+    [
+      'Chat like you always do, and watch the meter',
+      `<p>Open Claude, ChatGPT or Gemini and send a message. Trckr puts a price on every reply: the cost of that turn, the running total for the conversation, and what today has cost so far. Open the extension any time to see it by session, hour, day, week or month.</p>`,
+    ],
+  ];
+  return boardPage(
+    'Start with NouGen//Trckr',
+    `${topbar('/start', null)}
+<section class="hero"><h1>See what your AI <em>burns</em>, per turn</h1>
+<p>Most teams have no idea what each chat or agent run actually costs until the bill lands. NouGen Trckr shows it live, one reply at a time, priced from each provider's own published rates. Three steps, about two minutes.</p></section>
+<h2>Get set up</h2><div class="panel"><ol class="steps">${steps.map(([h, body]) => `<li><h3>${esc(h)}</h3><div style="color:var(--muted)">${body}</div></li>`).join('')}</ol></div>
+<h2>Optional: connect your agents</h2><div class="panel" style="padding:16px">
+<p style="margin:0 0 8px;color:var(--muted)">Running AI agents or coding tools (Claude Code, Codex, Cursor, your own scripts)? Point them at Trckr and every turn they take lands in the same ledger.</p>
+<p style="margin:0 0 4px"><b>Connector URL</b> (add it as a custom connector or MCP server, then sign in with Google):</p>
+<pre>${esc(mcp)}</pre>
+<p style="margin:12px 0 4px"><b>Hook key</b> for scripts and hooks: in the extension, after you connect, press <b>Get a hook key</b>. Or ask your agent to run the <b>trckr_ingest_key</b> tool. Then send each turn to:</p>
+<pre>${esc(`curl -s ${base}/v1/turns -H "authorization: Bearer $TRCKR_INGEST_KEY" \\\n  -H "content-type: application/json" \\\n  -d '{"model":"claude-sonnet-4-5","input_tokens":4000,"output_tokens":900}'`)}</pre>
+<p style="margin:12px 0 0"><a href="/connect">Step-by-step for each app</a></p></div>`,
+  );
+}

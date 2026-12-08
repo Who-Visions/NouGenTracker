@@ -36,7 +36,7 @@
   function drawAccount(a) {
     $('acctErr').textContent = a && a.error ? a.error : '';
     if (!a || !a.connected || !a.snapshot) {
-      if (a && a.connected === false) $('acctBody').innerHTML = '<button id="connect">Connect Trckr</button> <span class="muted">Sign in with Google to see your live spend, cache rate and budgets from trckr.nougenai.com.</span>';
+      if (a && a.connected === false) $('acctBody').innerHTML = '<button id="connect">Connect Trckr</button> <span class="muted">Works with any Google account. See what your AI burns, per turn, session and day.</span>';
       const c = $('connect'); if (c) c.addEventListener('click', connect);
       return;
     }
@@ -51,9 +51,26 @@
       <div class="tile"><span>Cache rate today</span><b class="${T.cacheTone(s.today.cache_rate)}">${pct(s.today.cache_rate)}</b><span>saved ${P.fmtUsd(s.today.saved || 0)}</span></div>
       <div class="tile"><span>Last 7 days</span><b class="gold">${P.fmtUsd(s.week.cost_usd || 0)}</b><span>cache ${pct(s.week.cache_rate)}</span></div>
     </div>${models}${builtRow(s.built_burned)}<h2 style="margin-top:8px">Budgets${s.budgets_over ? ` <span class="bad">${s.budgets_over} over</span>` : ''}</h2>${bud}
-    <div style="margin-top:6px"><button id="refreshAcct">Refresh</button> <button id="disconnect">Disconnect</button></div>`;
+    <div style="margin-top:6px"><button id="refreshAcct">Refresh</button> <button id="hookKey" title="A key for your own agents and scripts to send their turns to Trckr">Get a hook key</button> <button id="disconnect">Disconnect</button></div><div id="keyOut"></div>`;
     $('refreshAcct').addEventListener('click', async () => drawAccount(await send({ type: 'account', force: true })));
     $('disconnect').addEventListener('click', async () => drawAccount(await send({ type: 'disconnect' })));
+    $('hookKey').addEventListener('click', getHookKey);
+  }
+
+  // Mint a hook key, show it once with a copy button, and keep it in Settings for Sync.
+  async function getHookKey() {
+    const btn = $('hookKey');
+    btn.disabled = true;
+    const r = await send({ type: 'hookKey' });
+    btn.disabled = false;
+    if (!r || r.error || !r.key) { $('acctErr').textContent = (r && r.error) || 'Could not get a key.'; return; }
+    $('acctErr').textContent = '';
+    $('keyOut').innerHTML = `<div class="keybox"><b>Your hook key</b> <span class="muted">(shown once, copy it now)</span><code id="keyText">${esc(r.key)}</code><button id="copyKey">Copy</button> <span class="muted" id="keyNote">Also saved in Settings below.</span></div>`;
+    $('copyKey').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(r.key); $('copyKey').textContent = 'Copied'; } catch (_) { $('keyNote').textContent = 'Select the key and copy it by hand.'; }
+    });
+    $('key').value = r.key;
+    await save();
   }
 
   async function connect() {

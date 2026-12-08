@@ -25,7 +25,11 @@
   "vars": {
     "PUBLIC_BASE_URL": "https://trckr.nougenai.com",
     "TRCKR_ALLOWED_EMAILS": "whoentertains@gmail.com,dave@whovisions.com,superdavewho@gmail.com,contact@whovisions.com",
-    "TRCKR_TENANT": "nougen"
+    "TRCKR_TENANT": "nougen",
+    // "on" lets any verified Google account sign in, each on a tenant of its own (u_ + 16 chars of
+    // the email's sha256); allowlisted accounts stay on TRCKR_TENANT. Optional TRCKR_EXTENSION_URL
+    // points /start at the Chrome Web Store listing once it is live.
+    "TRCKR_OPEN_SIGNUP": "off"
     // Google returns to this Worker's own /oauth/google/callback. Setting GOOGLE_REDIRECT_URI to Eye's
     // callback instead routes through Eye's "trckr~" relay (Who-Visions/nougeneye CALLBACK_RELAYS).
   },
@@ -40,7 +44,8 @@
       ],
       "vars": {
         "TRCKR_ALLOWED_EMAILS": "whoentertains@gmail.com,dave@whovisions.com",
-        "TRCKR_TENANT": "nougen"
+        "TRCKR_TENANT": "nougen",
+        "TRCKR_OPEN_SIGNUP": "off"
       }
     }
   }

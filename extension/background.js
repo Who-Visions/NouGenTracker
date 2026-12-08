@@ -142,6 +142,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     }
     if (msg.type === 'account') return reply(await account(!!msg.force));
     if (msg.type === 'connect') { try { return reply(await connect()); } catch (e) { return reply({ connected: false, error: String(e.message || e).slice(0, 120) }); } }
+    if (msg.type === 'hookKey') {
+      try {
+        const token = await accessToken();
+        if (!token) return reply({ error: 'Connect Trckr first.' });
+        return reply(await A.hookKey(TRCKR, token, A.browserName(), fetch));
+      } catch (e) { return reply({ error: String(e.message || e).slice(0, 120) }); }
+    }
     if (msg.type === 'disconnect') { await disconnect(); return reply({ connected: false }); }
     if (msg.type === 'clear') { await chrome.storage.local.remove('ledger'); await dropSeen(); return reply({ ok: true }); }
     reply(null);
