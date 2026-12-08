@@ -1,0 +1,40 @@
+[
+  {
+    "since": "2026-11-01",
+    "until": "2026-11-07",
+    "list_cost_usd": 1244.37,
+    "no_cache_cost_usd": 13822.96,
+    "list_cost_raw": 1244.368565185,
+    "no_cache_cost_raw": 13822.962998200004,
+    "exact_tokens": 3940235271,
+    "estimated_tokens": 913993355,
+    "blended_total": 4854228626,
+    "invocations": 23015,
+    "confidence": 0.8117119267715348,
+    "days_covered": 7,
+    "lanes": [
+      "blade1tb",
+      "phoebus",
+      "whoart"
+    ]
+  },
+  {
+    "since": "2025-12-08",
+    "until": "2026-11-30",
+    "list_cost_usd": 31197.45,
+    "no_cache_cost_usd": 298588.95,
+    "list_cost_raw": 31197.448551819965,
+    "no_cache_cost_raw": 298588.9451170003,
+    "exact_tokens": 65599933842,
+    "estimated_tokens": 83275382269,
+    "blended_total": 148875316111,
+    "invocations": 523805,
+    "confidence": 0.4406367392233735,
+    "days_covered": 213,
+    "lanes": [
+      "blade1tb",
+      "phoebus",
+      "whoart"
+    ]
+  }
+]

@@ -9,6 +9,7 @@ import { sha256b64u } from './auth.js';
 import { createBudgets, budgetText } from './budget.js';
 import { accountingMeta, confidence } from './accounting.js';
 import { RECEIPT_KINDS, MAX_RECEIPTS, normalizeReceipt, builtBurned, topBuiltBurned } from './builtburned.js';
+import { historyText, tenantHistory } from './history.js';
 
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER = { name: 'nougen-trckr', title: 'NouGen//Trckr', version: '1.0.0' };
@@ -181,6 +182,13 @@ export const TOOLS = [
     annotations: { title: 'Built vs burned', ...READ },
   },
   {
+    name: 'trckr_history',
+    title: 'Spend history (24h, 7d, 30d, 1y)',
+    description: 'List-price spend, what it would cost with no cache, savings, cache rate, tokens (exact vs estimated, confidence), invocations, top machines and models, days covered and missing, for a window. The NouGen fleet reads its committed per-machine dailies; any other account reads its own Trckr turns. A long window on a cold cache returns next_since: call again with the same window to finish it.',
+    inputSchema: { type: 'object', properties: { window: { type: 'string', enum: ['24h', '7d', '30d', '1y'], default: '7d' }, since: { type: 'string', description: 'YYYY-MM-DD, with until, instead of a window' }, until: { type: 'string', description: 'YYYY-MM-DD' } } },
+    annotations: { title: 'Spend history', ...READ },
+  },
+  {
     name: 'trckr_ingest_key',
     title: 'Mint a hook key',
     description: 'Create a key for the per-turn hook (POST /v1/turns). The key is shown once; only its hash is stored. Put it in Keymaker as TRCKR_INGEST_KEY.',
@@ -240,7 +248,7 @@ function sinceFrom(args, defDays) {
   return days ? new Date(Date.now() - days * 86400000).toISOString() : undefined;
 }
 
-export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh = true }) {
+export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh = true, history = null }) {
   const tools = fleet ? TOOLS : TOOLS.filter((t) => !FLEET_ONLY.has(t.name));
   const budgets = createBudgets({ store });
   const handlers = {
@@ -432,6 +440,13 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
       const stored = await store.createIngestKey(tenant, label, await sha256b64u(key), fleet ? null : MAX_TENANT_KEYS);
       if (!stored) return fail(`This account already has ${MAX_TENANT_KEYS} hook keys, the most it can hold.`);
       return ok(`Hook key for ${label} (shown once, ${fleet ? 'store it in Keymaker as TRCKR_INGEST_KEY' : 'keep it somewhere safe'}):\n${key}`, { label, key });
+    },
+    async trckr_history(a) {
+      const args = { window: a.since || a.until ? a.window : a.window || '7d', since: a.since, until: a.until };
+      // Fleet: the committed dailies (they already hold these machines' Claude Code usage, so Trckr
+      // turns are not added on top). Anyone else: their own Trckr turns, never the fleet's.
+      const h = fleet && history ? await history(args) : await tenantHistory(store, tenant, args);
+      return ok(historyText(h), h);
     },
   };
 

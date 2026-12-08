@@ -95,11 +95,13 @@
   // Everything the popup's account panel shows, in one round of four calls. Built vs burned is
   // optional: a server without it still fills the rest of the panel.
   async function snapshot(base, accessToken, fetchImpl, now = new Date()) {
-    const [today, week, budgets, built] = await Promise.all([
+    const [today, week, budgets, built, day] = await Promise.all([
       callTool(base, accessToken, 'trckr_usage', { group_by: 'model', since: easternMidnight(now) }, fetchImpl),
       callTool(base, accessToken, 'trckr_usage', { group_by: 'day' }, fetchImpl),
       callTool(base, accessToken, 'trckr_budgets', {}, fetchImpl),
       callTool(base, accessToken, 'trckr_built_burned', { limit: 3 }, fetchImpl).catch((e) => { if (e.code === 401) throw e; return null; }),
+      // The 24h history tab, filled on open; the other windows load when their tab is picked.
+      history(base, accessToken, '24h', fetchImpl).catch((e) => { if (e.code === 401) throw e; return null; }),
     ]);
     // Cache rate over the whole window, from the token sums Trckr returns per row.
     const hit = (rows) => {
@@ -129,6 +131,55 @@
       budget_count: all.length,
       budgets_over: all.filter((b) => b.state === 'over').length,
       built_burned: builtBurnedRows(built),
+      history: day ? { '24h': day } : {},
+    };
+  }
+
+  // Spend history for one window (24h, 7d, 30d, 1y) from trckr_history. The fleet reads its committed
+  // dailies; a long window on a cold cache comes back in pages (next_since), so ask again until done.
+  const HISTORY_WINDOWS = ['24h', '7d', '30d', '1y'];
+  async function history(base, accessToken, window, fetchImpl, maxCalls = 15) {
+    let h = null;
+    for (let i = 0; i < maxCalls; i++) {
+      h = await callTool(base, accessToken, 'trckr_history', { window }, fetchImpl);
+      if (!h || !h.next_since) break;
+    }
+    return h;
+  }
+
+  // What the popup's history tab shows, as plain values: tiles, top rows and the small print.
+  const money = (v) => (v == null ? 'n/a' : `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  const pctOf = (v) => (v == null ? 'n/a' : `${(v * 100).toFixed(1)}%`);
+  const big = (n) => {
+    const v = Number(n || 0);
+    if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+    if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+    if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+    return String(v);
+  };
+  function historyView(h) {
+    if (!h) return null;
+    const exact = h.confidence == null ? 'n/a' : pctOf(h.confidence);
+    const small = [
+      `Source: ${h.source === 'dailies' ? 'NouGen fleet dailies' : 'your Trckr turns'}, ${h.since} to ${h.until}.`,
+      `${h.days_covered} of ${h.days_expected} days covered${h.days_missing ? `, ${h.days_missing} missing` : ''}${h.days_unread ? `, ${h.days_unread} still loading` : ''}.`,
+      h.source === 'dailies' ? `Tokens ${exact} exact, the rest estimated.` : `${exact} of turns provider-reported.`,
+    ];
+    return {
+      window: h.window,
+      source: h.source,
+      tiles: [
+        { label: 'List-price spend', value: money(h.list_cost_usd), tone: 'gold' },
+        { label: 'With no cache', value: money(h.no_cache_cost_usd), tone: 'bad' },
+        { label: 'Cache saved', value: money(h.savings_usd), sub: pctOf(h.savings_pct), tone: 'good' },
+        { label: 'Cache rate', value: pctOf(h.cache_rate), rate: h.cache_rate },
+        { label: 'Tokens', value: big(h.tokens), sub: `${exact} exact` },
+        { label: 'Invocations', value: Number(h.invocations || 0).toLocaleString('en-US'), sub: `${h.machines_covered} machine${h.machines_covered === 1 ? '' : 's'}` },
+      ],
+      machines: (h.machines || []).slice(0, 4).map((m) => ({ name: m.machine, cost: money(m.list_cost_usd), days: m.days_covered, missing: m.days_missing || 0 })),
+      models: (h.models || []).slice(0, 4).map((m) => ({ name: m.model, cost: money(m.list_cost_usd) })),
+      small,
+      partial: !!h.next_since,
     };
   }
 
@@ -152,5 +203,5 @@
     return { key: out.key, label: out.label };
   }
 
-  return { pkce, register, authorizeUrl, parseCallback, exchange, refresh, callTool, easternMidnight, snapshot, builtBurnedRows, browserName, hookKey };
+  return { pkce, register, authorizeUrl, parseCallback, exchange, refresh, callTool, easternMidnight, snapshot, builtBurnedRows, browserName, hookKey, HISTORY_WINDOWS, history, historyView };
 });

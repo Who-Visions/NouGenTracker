@@ -23,6 +23,10 @@
   a{color:var(--t-accent)}
   .keybox{margin-top:6px;padding:6px;background:var(--t-surface);border:var(--t-outline) solid var(--t-border);border-radius:var(--t-radius)}
   .keybox code{display:block;word-break:break-all;margin:4px 0;font-size:11px}
+  .tabs{display:flex;gap:4px;margin:8px 0 6px}
+  .tabs button{flex:1;padding:3px 0}
+  .tabs button[aria-selected="true"]{border-color:var(--t-accent);color:var(--t-accent);font-weight:600}
+  .small{font-size:10px;color:var(--t-muted)}
   .good{color:var(--t-good)}.bad{color:var(--t-bad)}.warn{color:var(--t-warn)}.gold{color:var(--t-accent);font-weight:600}
 </style></head>
 <body>
@@ -54,5 +58,6 @@
 <script src="lib/pricing.js"></script>
 <script src="lib/rollup.js"></script>
 <script src="lib/themes.js"></script>
+<script src="lib/account.js"></script>
 <script src="popup.js"></script>
 </body></html>
