@@ -3,6 +3,7 @@
 import { repriceUnpriced } from './reprice.js';
 import { createAuth, sha256b64u } from './auth.js';
 import { priceTurn } from './engine.js';
+import { accountingMeta } from './accounting.js';
 import { createMcp, TOOLS } from './mcp.js';
 import { createBudgets, budgetText } from './budget.js';
 import { boardView, connectView } from './pages.js';
@@ -124,26 +125,34 @@ export function makeApp(env, deps = {}) {
     if (list.length > LOCAL_TURN_LIMIT) return json(413, { error: `at most ${LOCAL_TURN_LIMIT} turns per request` });
     const out = [];
     for (const t of list) {
-      if (!t || !t.model || !t.request_id) {
-        out.push({ ok: false, error: 'model and request_id are required' });
+      if (!t || !t.model) {
+        out.push({ ok: false, error: 'model is required' });
         continue;
       }
-      let p;
+      let p, meta, rec;
       try {
+        const lane = String(t.lane || who.label).slice(0, 80);
+        meta = accountingMeta(t, { lane, request_id: t.request_id ? String(t.request_id).slice(0, 200) : null, session_id: t.session_id ? String(t.session_id).slice(0, 200) : null, client: t.client ? String(t.client).slice(0, 60) : null });
         p = await priceTurn(store, t);
+        rec = await store.recordTurn(who.owner, meta, p);
       } catch (err) {
-        out.push({ ok: false, request_id: t.request_id, error: String(err?.message || err).slice(0, 200) });
+        out.push({ ok: false, request_id: t.request_id || null, error: String(err?.message || err).slice(0, 200) });
         continue;
       }
-      const lane = String(t.lane || who.label).slice(0, 80);
-      await store.recordTurn(who.owner, { lane, request_id: String(t.request_id).slice(0, 200), session_id: t.session_id ? String(t.session_id).slice(0, 200) : null, client: t.client ? String(t.client).slice(0, 60) : null }, p);
-      out.push({ ok: true, request_id: t.request_id, status: p.status, cost_usd: p.cost_usd, source_url: p.price?.ref?.source_url || null, fetched_at: p.price?.ref?.fetched_at || null });
+      if (rec.retained) {
+        // An estimate replayed after reconciliation changes nothing: report the row it kept.
+        const r = rec.retained;
+        out.push({ ok: true, request_id: rec.request_id, status: r.status, cost_usd: r.cost_usd, accounting: rec.accounting, receipt_id: rec.receipt_id, retained: true, tokens: r.tokens, ...(r.unknown.length ? { unknown: r.unknown } : {}), source_url: r.source_url, fetched_at: r.fetched_at });
+        continue;
+      }
+      const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
+      out.push({ ok: true, request_id: rec.request_id, status: p.status, cost_usd: p.cost_usd, accounting: rec.accounting, receipt_id: rec.receipt_id, ...range, ...(meta.unknown.length ? { unknown: meta.unknown } : {}), source_url: p.price?.ref?.source_url || null, fetched_at: p.price?.ref?.fetched_at || null });
     }
     const sessions = [...new Set(list.map((t) => t?.session_id).filter(Boolean).map((x) => String(x).slice(0, 200)))];
     const budget = {};
     for (const sid of sessions) {
       const b = await budgets.evaluate(who.owner, sid);
-      if (b) budget[sid] = { state: b.state, stop: b.stop, warn: b.warn, pct: b.pct, spent_usd: b.spent_usd, cap_usd: b.cap_usd, text: budgetText(b) };
+      if (b) budget[sid] = { state: b.state, stop: b.stop, warn: b.warn, pct: b.pct, spent_usd: b.spent_usd, billed_usd: b.billed_usd, estimated_usd: b.estimated_usd, cap_usd: b.cap_usd, text: budgetText(b) };
     }
     return json(200, { recorded: out.filter((x) => x.ok).length, turns: out, ...(sessions.length ? { budget } : {}) });
   }
