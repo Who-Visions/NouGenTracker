@@ -58,11 +58,11 @@ export const SOURCES = [
   },
   {
     id: 'meta',
-    label: 'Meta Muse Spark',
-    page: 'https://dev.meta.ai/models/muse-spark',
+    label: 'Meta Model API (Muse Wonder, Spark, Ember)',
+    page: 'https://dev.meta.ai/docs/pricing-rate-limits',
     urls: [
+      ['https://dev.meta.ai/docs/pricing-rate-limits', 'text/html, text/markdown'],
       ['https://dev.meta.ai/models/muse-spark', 'text/html, text/markdown'],
-      ['https://developer.meta.com/ai/models/muse-spark/', 'text/html, text/markdown'],
     ],
     parse: parseMeta,
     pinned: META_PINNED,
@@ -100,6 +100,16 @@ export async function fetchSource(source, { fetchImpl = fetch, timeoutMs = 15000
     if (!parsed.models.length) {
       attempts.push({ url, status, error: 'page read but no price rows parsed', at: started.toISOString() });
       continue;
+    }
+    if (source.pinned) {
+      // A partial live read (one card of a client-rendered page) must not replace the fuller card a
+      // browser read: every model the pinned read prices has to be in the live read too.
+      const have = new Set(parsed.models.map((m) => m.model));
+      const lost = source.parse(source.pinned.text).models.map((m) => m.model).filter((m) => !have.has(m));
+      if (lost.length) {
+        attempts.push({ url, status, error: `partial read: missing ${lost.join(', ')}`, at: started.toISOString() });
+        continue;
+      }
     }
     const body_sha256 = await sha256Hex(body);
     const snapshot_id = (await sha256Hex(`${source.id}|${body_sha256}|${PARSER_VERSION}`)).slice(0, 24);
