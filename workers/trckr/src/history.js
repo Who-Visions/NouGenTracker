@@ -66,6 +66,20 @@ export function bill(model, bucket, day, prices) {
   return (int(b.input_tokens) * inp + int(b.cache_creation) * 1.25 * inp + int(b.cache_read) * cr + (int(b.output_tokens) + int(b.reasoning)) * out) / 1e6;
 }
 
+// The list cost split by what was billed: fresh input, cache reads, cache writes (1.25x input),
+// output (reasoning billed as output). The four parts add up to bill() exactly.
+export const PART_FIELDS = ['input_tokens', 'cache_read', 'cache_creation', 'output_tokens'];
+export function billParts(model, bucket, day, prices) {
+  const [inp, out, cr] = priceFor(model, day, prices);
+  const b = bucket || {};
+  return {
+    input_tokens: (int(b.input_tokens) * inp) / 1e6,
+    cache_read: (int(b.cache_read) * cr) / 1e6,
+    cache_creation: (int(b.cache_creation) * 1.25 * inp) / 1e6,
+    output_tokens: ((int(b.output_tokens) + int(b.reasoning)) * out) / 1e6,
+  };
+}
+
 export function billCold(model, bucket, day, prices) {
   const [inp, out] = priceFor(model, day, prices);
   const b = bucket || {};
@@ -74,6 +88,7 @@ export function billCold(model, bucket, day, prices) {
 
 const cents = (v) => Math.round(v * 100) / 100;
 const zero = () => Object.fromEntries(BUCKET_FIELDS.map((f) => [f, 0]));
+const zeroParts = () => Object.fromEntries(PART_FIELDS.map((f) => [f, 0]));
 const tokensOf = (b) => BUCKET_FIELDS.reduce((s, f) => s + int((b || {})[f]), 0);
 
 // ---- windows -----------------------------------------------------------------------------------
@@ -102,7 +117,7 @@ export function daysBetween(since, until) {
 // ---- summing -----------------------------------------------------------------------------------
 
 export function emptySums(since, until) {
-  return { since, until, list_cost: 0, no_cache_cost: 0, exact: zero(), estimated: zero(), invocations: 0, days: [], partial_days: [], machines: {}, models: {}, counters: [] };
+  return { since, until, list_cost: 0, no_cache_cost: 0, exact: zero(), estimated: zero(), parts_usd: zeroParts(), invocations: 0, days: [], partial_days: [], machines: {}, models: {}, counters: [] };
 }
 
 // Fold records (already inside the window) into sums. Plain JSON in and out, so partial sums from
@@ -129,6 +144,9 @@ export function addRecords(sums, records, prices) {
     for (const [model, bucket] of Object.entries(rec.models || {})) {
       const cost = bill(model, bucket, day, prices);
       const cold = billCold(model, bucket, day, prices);
+      const parts = billParts(model, bucket, day, prices);
+      sums.parts_usd ||= zeroParts();
+      for (const f of PART_FIELDS) sums.parts_usd[f] += parts[f];
       const row = (sums.models[model] ||= { list_cost: 0, no_cache_cost: 0, tokens: 0, price_source: priceFor(model, day, prices)[3] });
       row.list_cost += cost;
       row.no_cache_cost += cold;
@@ -152,6 +170,8 @@ export function mergeSums(a, b) {
   out.list_cost += b.list_cost;
   out.no_cache_cost += b.no_cache_cost;
   out.invocations += b.invocations;
+  out.parts_usd ||= zeroParts();
+  for (const f of PART_FIELDS) out.parts_usd[f] += (b.parts_usd || {})[f] || 0;
   for (const f of BUCKET_FIELDS) {
     out.exact[f] += b.exact[f];
     out.estimated[f] += b.estimated[f];
@@ -169,6 +189,26 @@ export function mergeSums(a, b) {
     m.list_cost += v.list_cost; m.no_cache_cost += v.no_cache_cost; m.tokens += v.tokens;
   }
   return out;
+}
+
+// Every number per window, the way it is sold: tokens and dollars per part, then the totals.
+// usd per part is null where the source keeps only a total (Trckr turns store one cost per turn).
+export function breakdown(t, usd, { list, cold }) {
+  const part = (tokens, v) => ({ tokens, usd: v == null ? null : cents(v) });
+  const u = usd || {};
+  return {
+    input: part(t.input, usd ? u.input_tokens : null),
+    cache_read: part(t.cache_read, usd ? u.cache_read : null),
+    cache_write: part(t.cache_write, usd ? u.cache_creation : null),
+    output: part(t.output, usd ? u.output_tokens : null),
+    reasoning_tokens: t.reasoning,
+    reasoning_billed_as: 'output',
+    total_tokens: t.input + t.cache_read + t.cache_write + t.output + t.reasoning,
+    cost_with_cache_usd: list,
+    cost_no_cache_usd: cold,
+    saved_usd: cents(cold - list),
+    saved_pct: cold ? (cold - list) / cold : null,
+  };
 }
 
 // The rendered view of sums for a window: what the MCP tool, /v1/history and the extension show.
@@ -205,6 +245,10 @@ export function finalize(sums, { window = null, machineFirst = {}, top = 5 } = {
     savings_usd: cents(cold - list),
     savings_pct: cold ? (cold - list) / cold : null,
     cache_rate: prompt ? both('cache_read') / prompt : null,
+    breakdown: breakdown({
+      input: both('input_tokens'), cache_read: both('cache_read'), cache_write: both('cache_creation'),
+      output: both('output_tokens'), reasoning: both('reasoning'),
+    }, sums.parts_usd || zeroParts(), { list, cold }),
     tokens: exact + est,
     exact_tokens: exact,
     estimated_tokens: est,
@@ -402,6 +446,10 @@ export async function tenantHistory(store, tenant, { window, since, until, now =
     savings_usd: cents(saved),
     savings_pct: list + saved ? saved / (list + saved) : null,
     cache_rate: prompt ? read / prompt : null,
+    breakdown: breakdown({
+      input: sum(models, 'input'), cache_read: read, cache_write: sum(models, 'cache_write'),
+      output: sum(models, 'output'), reasoning: sum(models, 'reasoning'),
+    }, null, { list: cents(list), cold: cents(list + saved) }),
     tokens: sum(models, 'total_tokens'),
     exact_tokens: null,
     estimated_tokens: null,

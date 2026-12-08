@@ -75,6 +75,16 @@ for (const want of parity) {
     assert.equal(h.days_covered, want.days_covered);
     assert.deepEqual(h.machines.map((m) => m.machine).sort(), want.lanes);
     assert.ok(h.savings_usd >= 0 && h.cache_rate > 0 && h.cache_rate < 1);
+    // Every number: the four dollar parts add up to the list cost, the token parts to the total.
+    const parts = Object.values(sums.parts_usd).reduce((x, y) => x + y, 0);
+    assert.ok(Math.abs(parts - sums.list_cost) < 1e-6, `parts ${parts} vs list ${sums.list_cost}`);
+    const b = h.breakdown;
+    assert.equal(b.total_tokens, h.tokens);
+    assert.equal(b.input.tokens + b.cache_read.tokens + b.cache_write.tokens + b.output.tokens + b.reasoning_tokens, h.tokens);
+    assert.equal(b.cost_with_cache_usd, h.list_cost_usd);
+    assert.equal(b.cost_no_cache_usd, h.no_cache_cost_usd);
+    assert.equal(b.saved_usd, h.savings_usd);
+    assert.ok(Math.abs(b.input.usd + b.cache_read.usd + b.cache_write.usd + b.output.usd - h.list_cost_usd) <= 0.03);
   });
 }
 

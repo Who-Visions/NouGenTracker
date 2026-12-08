@@ -46,6 +46,7 @@
     const tone = (t) => (t.rate !== undefined ? T.cacheTone(t.rate) : t.tone || '');
     const rows = (list, f) => (list.length ? '<table>' + list.map(f).join('') + '</table>' : '');
     box.innerHTML = '<div class="tiles">' + v.tiles.map((t) => `<div class="tile"><span>${esc(t.label)}</span><b class="${tone(t)}">${esc(t.value)}</b>${t.sub ? `<span>${esc(t.sub)}</span>` : ''}</div>`).join('') + '</div>'
+      + (v.breakdown.length ? '<table class="breakdown"><tr><td class="muted">Every number</td><td class="muted">Tokens</td><td class="muted">Dollars</td></tr>' + v.breakdown.map((r) => `<tr><td>${r.strong ? `<b>${esc(r.label)}</b>` : esc(r.label)}</td><td>${esc(r.tokens)}</td><td class="${r.tone || ''}">${esc(r.usd)}</td></tr>`).join('') + '</table>' : '')
       + rows(v.machines, (m) => `<tr><td>${esc(m.name)}</td><td class="gold">${esc(m.cost)}</td><td>${m.days} days</td><td class="${m.missing ? 'warn' : 'muted'}">${m.missing} missing</td></tr>`)
       + rows(v.models, (m) => `<tr><td>${esc(m.name)}</td><td class="gold">${esc(m.cost)}</td></tr>`)
       + v.small.map((x) => `<div class="small">${esc(x)}</div>`).join('');

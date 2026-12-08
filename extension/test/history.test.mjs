@@ -64,6 +64,9 @@ test('fleet account: the snapshot carries 24h from the dailies; other windows lo
   const v = A.historyView(h);
   assert.deepEqual(v.tiles.map((t) => t.label), ['List-price spend', 'With no cache', 'Cache saved', 'Cache rate', 'Tokens', 'Invocations']);
   assert.match(v.small[0], /^Source: NouGen fleet dailies, 2026-12-07 to 2026-12-08\.$/);
+  assert.deepEqual(v.breakdown.map((r) => r.label).filter((l) => !l.startsWith('Reasoning')),
+    ['Calls', 'Input', 'Cache read', 'Cache write', 'Output', 'Total', 'Cost with no cache', 'Cost with cache', 'Saved by cache']);
+  assert.ok(v.breakdown.every((r) => r.tokens !== 'n/a' && r.usd !== 'n/a'));
   assert.match(v.small[1], /days covered/);
   const week = await A.history(BASE, access, '7d', f);
   assert.equal(week.since, '2026-12-01');
