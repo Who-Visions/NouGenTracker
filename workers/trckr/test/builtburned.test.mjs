@@ -84,3 +84,14 @@ test('with no session, the last 7 days of sessions are ranked by burn with their
   assert.match(top[1].label, /blade-claude-code/);
   assert.match(r.content[0].text, /Big build: \$1\.20 burned, 2 PRs merged/);
 });
+
+test('built counts and total cover every receipt, past the 200 the list shows', async () => {
+  const { mcp } = await setup();
+  const receipts = Array.from({ length: 201 }, (_, i) => ({ kind: 'commit', ref: `c${i}` }));
+  await mcp.call('trckr_receipt', { session_id: 'big', receipts });
+  const b = (await mcp.call('trckr_built_burned', { session_id: 'big' })).structuredContent;
+  assert.equal(b.built.counts.commit, 201);
+  assert.equal(b.built.total, 201);
+  assert.equal(b.built.receipts.length, 200);
+  assert.match(b.text, /201 commits pushed/);
+});

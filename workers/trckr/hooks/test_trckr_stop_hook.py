@@ -222,6 +222,32 @@ class HookTest(unittest.TestCase):
         self.assertFalse((Path(os.environ["TRCKR_STATE_DIR"]) / "s1.receipts.json").exists())
         self.assertEqual({x["session_id"] for x in Fake.receipts[0]}, {"s1"})
 
+    def test_commit_then_push_in_a_later_run_still_records_the_commit(self):
+        lines = (HERE / "fixtures" / "built_session.jsonl").read_text().splitlines(keepends=True)
+        self.tx.write_text("".join(lines))
+        self.h.run(self.hook, "k")
+        one_pass = {(x["kind"], x["ref"], x["title"]) for c in Fake.receipts for x in c}
+        self.tearDown(); self.setUp()
+        self.tx.write_text("".join(lines[:3]))  # the commit turn only
+        self.h.run(self.hook, "k")
+        with self.tx.open("a") as fh:
+            fh.write("".join(lines[3:]))  # the new-branch push and the rest, a later turn
+        self.h.run(self.hook, "k")
+        two_pass = {(x["kind"], x["ref"], x["title"]) for c in Fake.receipts for x in c}
+        self.assertIn(("commit", "1a2b3c4", "feat/built-burned: Trckr: built vs burned"), two_pass)
+        self.assertEqual(two_pass, one_pass)
+
+    def test_commit_in_one_transcript_never_satisfies_a_push_in_another(self):
+        lines = (HERE / "fixtures" / "built_session.jsonl").read_text().splitlines(keepends=True)
+        self.tx.write_text("".join(lines[:3]))  # main session: the commit only
+        self.h.run(self.hook, "k")
+        sub = self.tx.with_suffix("") / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-1.jsonl").write_text("".join(lines[3:]))  # a subagent's same-name branch push
+        self.h.run(self.hook, "k")
+        got = {(x["kind"], x["ref"]) for c in Fake.receipts for x in c}
+        self.assertNotIn(("commit", "1a2b3c4"), got)
+
 
 if __name__ == "__main__":
     unittest.main()
