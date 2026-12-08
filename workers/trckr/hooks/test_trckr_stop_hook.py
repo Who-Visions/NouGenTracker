@@ -237,6 +237,17 @@ class HookTest(unittest.TestCase):
         self.assertIn(("commit", "1a2b3c4", "feat/built-burned: Trckr: built vs burned"), two_pass)
         self.assertEqual(two_pass, one_pass)
 
+    def test_commit_in_one_transcript_never_satisfies_a_push_in_another(self):
+        lines = (HERE / "fixtures" / "built_session.jsonl").read_text().splitlines(keepends=True)
+        self.tx.write_text("".join(lines[:3]))  # main session: the commit only
+        self.h.run(self.hook, "k")
+        sub = self.tx.with_suffix("") / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-1.jsonl").write_text("".join(lines[3:]))  # a subagent's same-name branch push
+        self.h.run(self.hook, "k")
+        got = {(x["kind"], x["ref"]) for c in Fake.receipts for x in c}
+        self.assertNotIn(("commit", "1a2b3c4"), got)
+
 
 if __name__ == "__main__":
     unittest.main()
