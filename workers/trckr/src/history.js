@@ -387,6 +387,7 @@ export async function tenantHistory(store, tenant, { window, since, until, now =
   const prompt = sum(models, 'input') + read + sum(models, 'cache_write');
   const turns = sum(models, 'turns');
   const estTurns = sum(models, 'estimated_turns');
+  const unpriced = sum(models, 'unpriced');
   const expected = daysBetween(range.since, range.until);
   const have = new Set(days.map((d) => d.key));
   const missing = expected.filter((d) => !have.has(d));
@@ -416,7 +417,11 @@ export async function tenantHistory(store, tenant, { window, since, until, now =
     machines: lanes.map((l) => ({ machine: l.key, list_cost_usd: cents(l.cost_usd), no_cache_cost_usd: cents(l.cost_usd + l.cache_savings_usd), tokens: l.total_tokens, invocations: l.turns })),
     models: models.slice(0, 5).map((m) => ({ model: m.key, list_cost_usd: cents(m.cost_usd), no_cache_cost_usd: cents(m.cost_usd + m.cache_savings_usd), tokens: m.total_tokens })),
     more_models: Math.max(0, models.length - 5),
-    warnings: turns ? [] : ['no Trckr turns in this window yet'],
+    unpriced_turns: unpriced,
+    warnings: [
+      ...(turns ? [] : ['no Trckr turns in this window yet']),
+      ...(unpriced ? [`${unpriced} turn(s) have no published price, so spend is higher than shown`] : []),
+    ],
     next_since: null,
     complete: true,
   };

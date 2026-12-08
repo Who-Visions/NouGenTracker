@@ -149,6 +149,11 @@ test('tenant gating: the fleet reads dailies, an outside account only its own tu
   assert.equal(out.source, 'trckr_turns');
   assert.equal(out.list_cost_usd, 0);
   assert.equal(fetchImpl.calls.raw, rawAfterFleet, 'an outside account never reads the dailies');
+  // A turn on a model with no published price is flagged, not shown as a measured $0.
+  await outMcp.rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'trckr_record_turn', arguments: { model: 'no-such-model-x', provider: 'local-unknown', lane: 'l', request_id: 'u1', session_id: 's', at: '2026-12-08T19:00:00Z', input_tokens: 100, output_tokens: 10 } } });
+  const out2 = (await call(outMcp, { window: '24h' })).result.structuredContent;
+  assert.equal(out2.unpriced_turns, 1);
+  assert.ok(out2.warnings.some((w) => /no published price/.test(w)));
 
   // GET /v1/history with an ingest key: same gate by the key's owner.
   const env = { DB: D, PUBLIC_BASE_URL: 'https://trckr.nougenai.com', TRCKR_SIGNING_SECRET: 's', TRCKR_TENANT: 'nougen', TRCKR_ALLOWED_EMAILS: 'owner@example.com' };
