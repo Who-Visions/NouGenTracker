@@ -5,6 +5,7 @@ import { createAuth, sha256b64u } from './auth.js';
 import { priceTurn } from './engine.js';
 import { accountingMeta } from './accounting.js';
 import { createMcp, TOOLS } from './mcp.js';
+import { fleetHistory, tenantHistory } from './history.js';
 import { createBudgets, budgetText } from './budget.js';
 import { MAX_RECEIPTS, normalizeReceipt } from './builtburned.js';
 import { boardView, connectView, startView } from './pages.js';
@@ -51,6 +52,7 @@ export function buildHelp(base) {
       '/start': 'Three-step onboarding: install the extension, connect, watch the cost per turn',
       '/v1/turns': 'POST: batch ingest of turns, up to 500 per request (ingest key)',
       '/v1/prices': 'GET: the price pools in force',
+      '/v1/history': 'GET ?window=24h|7d|30d|1y: spend history (fleet: committed dailies; other accounts: their own turns). OAuth bearer or ingest key',
       '/v1/budget': 'GET or POST: budgets',
       '/v1/receipts': 'POST: what sessions built (merged PRs, deploys, shards, commits), up to 500 per request, idempotent (ingest key)',
     },
@@ -84,8 +86,11 @@ export function makeApp(env, deps = {}) {
   const budgets = createBudgets({ store });
   // One MCP per tenant, built on first use: each signed-in account reads and writes only its own rows.
   const mcps = new Map();
+  // Fleet history reads the public repo's committed dailies, cached with the Workers Cache API.
+  const historyCache = () => (deps.historyCache !== undefined ? deps.historyCache : globalThis.caches?.default || null);
+  const history = (a) => fleetHistory({ fetchImpl: deps.historyFetch || deps.fetchImpl || ((...x) => globalThis.fetch(...x)), cache: historyCache(), now: deps.now ? new Date(deps.now()) : new Date(), ...a });
   const mcpFor = (who) => {
-    if (!mcps.has(who.tenant)) mcps.set(who.tenant, createMcp({ store, tenant: who.tenant, fleet: who.fleet, fetchImpl: deps.fetchImpl, canRefresh: env.TRCKR_REFRESH !== 'off' }));
+    if (!mcps.has(who.tenant)) mcps.set(who.tenant, createMcp({ store, tenant: who.tenant, fleet: who.fleet, fetchImpl: deps.fetchImpl, canRefresh: env.TRCKR_REFRESH !== 'off', history }));
     return mcps.get(who.tenant);
   };
 
@@ -244,6 +249,22 @@ export function makeApp(env, deps = {}) {
     if (url.pathname === '/v1/turns' && req.method === 'POST') return ingest(req);
     if (url.pathname === '/v1/receipts' && req.method === 'POST') return receiptsApi(req);
     if (url.pathname === '/v1/budget' && (req.method === 'GET' || req.method === 'POST')) return budgetApi(req, url);
+    if (url.pathname === '/v1/history' && req.method === 'GET') {
+      // OAuth bearer (extension, MCP clients) or an ingest key. Only the fleet tenant reads dailies.
+      let who = await auth.bearer(req);
+      if (!who) {
+        const k = await keyOwner(req);
+        if (k) who = { tenant: k.owner, fleet: k.owner === tenant };
+      }
+      if (!who) return json(401, { error: 'invalid_token' });
+      const a = { window: url.searchParams.get('window') || undefined, since: url.searchParams.get('since') || undefined, until: url.searchParams.get('until') || undefined };
+      if (!a.window && !a.since) a.window = '7d';
+      try {
+        return json(200, who.fleet ? await history(a) : await tenantHistory(store, who.tenant, a));
+      } catch (err) {
+        return json(400, { error: String(err?.message || err).slice(0, 200) });
+      }
+    }
     if (url.pathname === '/v1/prices' && req.method === 'GET') {
       const ps = await pools();
       return json(200, {
