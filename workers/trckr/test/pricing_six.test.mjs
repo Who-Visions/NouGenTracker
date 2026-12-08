@@ -36,15 +36,15 @@ test('meta: escaped RSC chunk, labelled rows and per-token keys read the same ca
   assert.deepEqual(rates(parseMeta(perToken).models[0]), [1.25, 0.15, 4.25]);
 });
 
-test('meta: a live read of the app page replaces the pinned card', async () => {
+test('meta: a live read that prices only Muse Spark is partial and keeps the fuller browser read', async () => {
   const store = freshStore();
   const fetchImpl = async (url) => (url === 'https://dev.meta.ai/models/muse-spark' ? new Response(fixture('meta_muse_spark_app.html')) : new Response('', { status: 404 }));
   const [r] = await refreshAll(store, { only: 'meta', fetchImpl, now: clock('2026-12-08T01:00:00Z') });
   assert.equal(r.ok, true);
-  assert.equal(r.pinned, undefined);
+  assert.equal(r.pinned, true);
   const snap = await store.latestSnapshot('meta');
-  assert.equal(snap.parser.endsWith('+pinned'), false);
-  assert.equal(snap.fetched_at, '2026-12-08T01:00:00.000Z');
+  assert.equal(snap.parser.endsWith('+pinned'), true);
+  assert.equal(snap.source_url, 'https://dev.meta.ai/docs/pricing-rate-limits');
 });
 
 // 2. Gemini: the Jan 1 2027 doubling is two dated bands, picked by the turn's date.
