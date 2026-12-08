@@ -157,6 +157,28 @@
     if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
     return String(v);
   };
+  // Every number for a window, one row each: tokens and dollars per part, then the totals.
+  function breakdownRows(b, calls) {
+    if (!b) return [];
+    const n = (v) => (v == null ? 'n/a' : Number(v).toLocaleString('en-US'));
+    const usd = (v) => (v == null ? 'in total' : money(v));
+    const rows = [
+      { label: 'Calls', tokens: n(calls), usd: '' },
+      { label: 'Input', tokens: n(b.input.tokens), usd: usd(b.input.usd) },
+      { label: 'Cache read', tokens: n(b.cache_read.tokens), usd: usd(b.cache_read.usd) },
+      { label: 'Cache write', tokens: n(b.cache_write.tokens), usd: usd(b.cache_write.usd) },
+      { label: 'Output', tokens: n(b.output.tokens), usd: usd(b.output.usd) },
+    ];
+    if (b.reasoning_tokens) rows.push({ label: 'Reasoning (billed as output)', tokens: n(b.reasoning_tokens), usd: '' });
+    rows.push(
+      { label: 'Total', tokens: n(b.total_tokens), usd: money(b.cost_with_cache_usd), strong: true },
+      { label: 'Cost with no cache', tokens: '', usd: money(b.cost_no_cache_usd), tone: 'bad' },
+      { label: 'Cost with cache', tokens: '', usd: money(b.cost_with_cache_usd), tone: 'gold' },
+      { label: 'Saved by cache', tokens: b.saved_pct == null ? '' : pctOf(b.saved_pct), usd: money(b.saved_usd), tone: 'good' },
+    );
+    return rows;
+  }
+
   function historyView(h) {
     if (!h) return null;
     const exact = h.confidence == null ? 'n/a' : pctOf(h.confidence);
@@ -178,6 +200,7 @@
       ],
       machines: (h.machines || []).slice(0, 4).map((m) => ({ name: m.machine, cost: money(m.list_cost_usd), days: m.days_covered, missing: m.days_missing || 0 })),
       models: (h.models || []).slice(0, 4).map((m) => ({ name: m.model, cost: money(m.list_cost_usd) })),
+      breakdown: breakdownRows(h.breakdown, h.invocations),
       small,
       partial: !!h.next_since,
     };
@@ -203,5 +226,5 @@
     return { key: out.key, label: out.label };
   }
 
-  return { pkce, register, authorizeUrl, parseCallback, exchange, refresh, callTool, easternMidnight, snapshot, builtBurnedRows, browserName, hookKey, HISTORY_WINDOWS, history, historyView };
+  return { pkce, register, authorizeUrl, parseCallback, exchange, refresh, callTool, easternMidnight, snapshot, builtBurnedRows, browserName, hookKey, HISTORY_WINDOWS, history, historyView, breakdownRows };
 });
