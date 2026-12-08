@@ -1,6 +1,12 @@
 // D1-backed store. The same code runs in the Worker (env.DB) and locally (dev/d1shim.mjs wraps
 // node:sqlite in the D1 API), so the tests exercise the real queries.
 import { nanoToUsd, sha256Hex } from './pricing/core.js';
+import { confidence, impliedAccounting } from './accounting.js';
+
+const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+const SUM_FIELDS = ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local', 'no_tokens', 'shadow', 'shadow_nano',
+  'billed_nano', 'estimated_nano', 'estimated_low_nano', 'estimated_high_nano', 'verified_turns', 'estimated_turns', 'reconciled_turns', 'unknown_turns'];
 
 const GROUPS = {
   model: 'model',
@@ -34,7 +40,21 @@ export const easternDay = (iso) => ET_DAY.format(new Date(iso));
 
 // Every table the Worker's SQL touches. test/schema.test.mjs pins this to what the migrations
 // create, so it cannot drift in either direction.
-export const REQUIRED_TABLES = ['turns', 'snapshots', 'snapshot_reads', 'ingest_keys', 'settings', 'budgets', 'budget_events', 'fetch_log'];
+export const REQUIRED_TABLES = ['turns', 'snapshots', 'snapshot_reads', 'ingest_keys', 'settings', 'budgets', 'budget_events', 'fetch_log', 'receipts'];
+
+// The stored numbers of a turn row, shaped for a caller's response.
+function retainedView(r) {
+  return {
+    lane: r.lane, session_id: r.session_id, model: r.model, provider: r.provider, at: r.at, status: r.status,
+    cost_usd: r.cost_nano === null ? null : nanoToUsd(r.cost_nano),
+    tokens: {
+      input: r.input_tokens, output: r.output_tokens, cache_read: r.cache_read_tokens,
+      cache_write_5m: r.cache_write_5m_tokens, cache_write_1h: r.cache_write_1h_tokens, reasoning: r.reasoning_tokens,
+    },
+    unknown: r.unknown_json ? JSON.parse(r.unknown_json) : [],
+    snapshot_id: r.snapshot_id, source_url: r.source_url, fetched_at: r.price_fetched_at,
+  };
+}
 
 export function createStore(db) {
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
@@ -68,6 +88,15 @@ export function createStore(db) {
     async earliestSnapshot(source) {
       return snapRow(await first('SELECT * FROM snapshots WHERE source = ? ORDER BY fetched_at ASC LIMIT 1', source));
     },
+    // Newest read of this page, at or before `at`, that still listed one of these model ids. A model
+    // the provider has since dropped from its page keeps its last published rate.
+    async lastSnapshotListing(source, ids, at) {
+      if (!ids.length) return null;
+      const match = ids.map(() => 'instr(models_json, ?) > 0').join(' OR ');
+      return snapRow(await first(
+        `SELECT * FROM snapshots WHERE source = ? AND fetched_at <= ? AND (${match}) ORDER BY fetched_at DESC LIMIT 1`,
+        source, at, ...ids.map((id) => `"model":${JSON.stringify(id)}`)));
+    },
     async touchSnapshot(snapshot_id, at) {
       await run('UPDATE snapshots SET last_seen_at = ? WHERE snapshot_id = ?', at, snapshot_id);
     },
@@ -92,16 +121,49 @@ export function createStore(db) {
       return r ? { ...r, ok: !!r.ok, attempts: JSON.parse(r.attempts_json) } : null;
     },
 
-    // Upsert one priced turn (see engine.priceTurn) under owner + lane + request_id.
+    // Upsert one priced turn (see engine.priceTurn) under owner + lane + request_id. meta carries the
+    // accounting state (see accounting.js). A verified turn that names an estimate's receipt id
+    // (meta.reconciles), or lands on an estimated row's own lane + request_id, replaces that row's
+    // numbers in place and marks it reconciled, so the turn is never counted twice.
     async recordTurn(owner, meta, p) {
       const t = p.turn;
-      const id = (await sha256Hex(`${owner}|${meta.lane}|${meta.request_id}`)).slice(0, 32);
-      await run(
+      const request_id = meta.request_id || `ngr_${randomHex(12)}`;
+      let accounting = meta.accounting || impliedAccounting(meta);
+      let id = (await sha256Hex(`${owner}|${meta.lane}|${request_id}`)).slice(0, 32);
+      let rowRequestId = request_id;
+      let reconciledRequestId = null;
+      let reconciledLane = null;
+      let supersededId = null;
+      if (accounting === 'verified') {
+        const target = meta.reconciles
+          ? await first("SELECT id, request_id FROM turns WHERE owner = ? AND receipt_id = ? AND accounting IN ('estimated', 'reconciled')", owner, meta.reconciles)
+          : await first("SELECT id, request_id FROM turns WHERE owner = ? AND reconciled_lane = ? AND reconciled_request_id = ? AND accounting = 'reconciled'", owner, meta.lane, request_id);
+        if (meta.reconciles && !target) throw new Error(`no estimated turn with receipt ${meta.reconciles}`);
+        if (target && target.id !== id) {
+          // The provider turn may already sit on its own lane + request_id as a plain verified row;
+          // fold it into the receipt target so only one billed row remains.
+          const own = await first("SELECT id FROM turns WHERE id = ? AND accounting = 'verified'", id);
+          if (own) supersededId = own.id;
+          id = target.id;
+          rowRequestId = target.request_id;
+          accounting = 'reconciled';
+          reconciledRequestId = request_id;
+          reconciledLane = meta.lane;
+        }
+      }
+      const estimated = accounting === 'estimated';
+      const cost = p.cost_nano === null ? null : Number(p.cost_nano);
+      const low = estimated ? meta.cost_low_nano ?? cost : null;
+      const high = estimated ? meta.cost_high_nano ?? cost : null;
+      const unknown = meta.unknown?.length ? JSON.stringify(meta.unknown) : null;
+      const receipt = `ngr_${id.slice(0, 24)}`;
+      const upsert = db.prepare(
         `INSERT INTO turns (id, owner, lane, session_id, request_id, client, provider, model, at,
            input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
            cache_estimated,
-           status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at, plan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at, plan,
+           accounting, unknown_json, cost_low_nano, cost_high_nano, receipt_id, reconciled_request_id, reconciled_lane)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            session_id = excluded.session_id, client = excluded.client, provider = excluded.provider, model = excluded.model, at = excluded.at,
            input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, cache_read_tokens = excluded.cache_read_tokens,
@@ -110,31 +172,59 @@ export function createStore(db) {
            status = excluded.status, cost_nano = excluded.cost_nano,
            savings_nano = excluded.savings_nano, snapshot_id = excluded.snapshot_id, source_url = excluded.source_url,
            price_fetched_at = excluded.price_fetched_at, band_json = excluded.band_json, reason = excluded.reason,
-           received_at = excluded.received_at, plan = excluded.plan`,
-        id, owner, meta.lane, meta.session_id || null, meta.request_id, meta.client || null,
+           received_at = excluded.received_at, plan = excluded.plan,
+           accounting = CASE WHEN turns.accounting IN ('estimated', 'reconciled') AND excluded.accounting = 'verified' THEN 'reconciled' ELSE excluded.accounting END,
+           unknown_json = excluded.unknown_json,
+           cost_low_nano = CASE WHEN excluded.accounting = 'estimated' THEN excluded.cost_low_nano END,
+           cost_high_nano = CASE WHEN excluded.accounting = 'estimated' THEN excluded.cost_high_nano END,
+           receipt_id = COALESCE(turns.receipt_id, excluded.receipt_id),
+           reconciled_request_id = COALESCE(excluded.reconciled_request_id, turns.reconciled_request_id,
+             CASE WHEN turns.accounting = 'estimated' AND excluded.accounting = 'verified' THEN excluded.request_id END),
+           reconciled_lane = COALESCE(excluded.reconciled_lane, turns.reconciled_lane,
+             CASE WHEN turns.accounting = 'estimated' AND excluded.accounting = 'verified' THEN excluded.lane END)
+         -- A late resend of an estimate never overwrites the verified numbers that reconciled it.
+         WHERE NOT (turns.accounting = 'reconciled' AND excluded.accounting = 'estimated')`,
+      ).bind(
+        id, owner, meta.lane, meta.session_id || null, rowRequestId, meta.client || null,
         p.price?.provider || t.provider || null, t.model, t.at,
         t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_5m_tokens, t.cache_write_1h_tokens, t.reasoning_tokens,
         t.cache_estimated ? 1 : 0,
-        p.status, p.cost_nano === null ? null : Number(p.cost_nano), p.cache_savings_usd ? Math.round(p.cache_savings_usd * 1e9) : 0,
+        p.status, cost, p.cache_savings_usd ? Math.round(p.cache_savings_usd * 1e9) : 0,
         p.price?.ref?.snapshot_id || null, p.price?.ref?.source_url || null, p.price?.ref?.fetched_at || null,
         p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(), t.plan || null,
+        accounting, unknown, low, high, receipt, reconciledRequestId, reconciledLane,
       );
-      return id;
+      if (supersededId) await db.batch([db.prepare('DELETE FROM turns WHERE id = ?').bind(supersededId), upsert]);
+      else await upsert.run();
+      const row = await first('SELECT * FROM turns WHERE id = ?', id);
+      const out = { id, request_id: rowRequestId, accounting: row?.accounting || accounting, receipt_id: row?.receipt_id || receipt };
+      // A late estimate replay was ignored: report what the row actually holds, not the replay's numbers.
+      if (row && accounting === 'estimated' && row.accounting === 'reconciled') out.retained = retainedView(row);
+      return out;
     },
 
     // Turns saved while their model had no price. Legacy rows (no plan stored) from a session that
     // also has shadow (free-plan) turns are skipped: re-pricing them without the plan could book
     // free work as billed spend.
+    async markRepriceChecked(id, at) {
+      await run('UPDATE turns SET reprice_checked_at = ? WHERE id = ?', at, id);
+    },
+
     async listRepriceable(limit = 200) {
       return all(
         `SELECT t.* FROM turns t
           WHERE t.status IN ('unpriced', 'quarantined')
             AND (t.plan IS NOT NULL OR NOT EXISTS (
-                  SELECT 1 FROM turns s WHERE s.owner = t.owner AND s.lane = t.lane
-                     AND COALESCE(s.session_id, '') = COALESCE(t.session_id, '') AND s.status = 'shadow'))
-          ORDER BY t.at LIMIT ?`,
+                  SELECT 1 FROM turns s WHERE s.status = 'shadow' AND s.owner = t.owner AND s.lane = t.lane
+                     -- IS (not COALESCE '') keeps the index; NULL and '' no longer match. Prod had 0 '' rows 2026-12-07.
+                     AND s.session_id IS t.session_id))
+          ORDER BY t.reprice_tried_at IS NOT NULL, t.reprice_tried_at, COALESCE(t.reprice_checked_at, ''), t.at LIMIT ?`,
         limit,
       );
+    },
+    // Stamp the turns the re-pricer looked at but could not price, so the next pass starts with others.
+    async markRepriceTried(ids, at = new Date().toISOString()) {
+      for (const id of ids) await run('UPDATE turns SET reprice_tried_at = ? WHERE id = ?', at, id);
     },
 
     async listTurns(owner, { session_id, lane, since, until, limit = 50 } = {}) {
@@ -151,6 +241,11 @@ export function createStore(db) {
         cache_savings_usd: r.savings_nano ? r.savings_nano / 1e9 : 0,
         band: r.band_json ? JSON.parse(r.band_json) : null,
         band_json: undefined,
+        unknown: r.unknown_json ? JSON.parse(r.unknown_json) : [],
+        unknown_json: undefined,
+        cost_low_usd: r.cost_low_nano === null || r.cost_low_nano === undefined ? null : r.cost_low_nano / 1e9,
+        cost_high_usd: r.cost_high_nano === null || r.cost_high_nano === undefined ? null : r.cost_high_nano / 1e9,
+        confidence: confidence(r.accounting, r.unknown_json ? JSON.parse(r.unknown_json) : []),
       }));
     },
 
@@ -177,18 +272,35 @@ export function createStore(db) {
            SUM(CASE WHEN status = 'no_tokens' THEN 1 ELSE 0 END) AS no_tokens,
            SUM(CASE WHEN status = 'shadow' THEN 1 ELSE 0 END) AS shadow,
            SUM(CASE WHEN status = 'shadow' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS shadow_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting != 'estimated' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS billed_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS estimated_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_low_nano, cost_nano, 0) ELSE 0 END) AS estimated_low_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_high_nano, cost_nano, 0) ELSE 0 END) AS estimated_high_nano,
+           SUM(CASE WHEN accounting = 'verified' THEN 1 ELSE 0 END) AS verified_turns,
+           SUM(CASE WHEN accounting = 'estimated' THEN 1 ELSE 0 END) AS estimated_turns,
+           SUM(CASE WHEN accounting = 'reconciled' THEN 1 ELSE 0 END) AS reconciled_turns,
+           SUM(CASE WHEN unknown_json IS NOT NULL THEN 1 ELSE 0 END) AS unknown_turns,
            MIN(at) AS first_at, MAX(at) AS last_at
          FROM turns WHERE ${where.join(' AND ')} GROUP BY k`,
         ...args,
       );
+      // Which fields had no telemetry, counted per group (e.g. { reasoning: 12, cache: 3 }).
+      const unknownRows = rows.some((r) => r.unknown_turns)
+        ? await all(`SELECT ${key} AS k, j.value AS f, COUNT(*) AS n FROM turns, json_each(turns.unknown_json) j
+                      WHERE turns.unknown_json IS NOT NULL AND ${where.join(' AND ')} GROUP BY k, f`, ...args)
+        : [];
       const groups = new Map();
       for (const r of rows) {
         const k = byDay ? easternDay(`${r.k}:00:00Z`) : r.k;
-        const g = groups.get(k) || { key: k, turns: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, cost_nano: 0, savings_nano: 0, unpriced: 0, local: 0, no_tokens: 0, shadow: 0, shadow_nano: 0, first_at: r.first_at, last_at: r.last_at };
-        for (const f of ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local', 'no_tokens', 'shadow', 'shadow_nano']) g[f] += r[f] || 0;
+        const g = groups.get(k) || { key: k, ...Object.fromEntries(SUM_FIELDS.map((f) => [f, 0])), unknown_fields: {}, first_at: r.first_at, last_at: r.last_at };
+        for (const f of SUM_FIELDS) g[f] += r[f] || 0;
         if (r.first_at < g.first_at) g.first_at = r.first_at;
         if (r.last_at > g.last_at) g.last_at = r.last_at;
         groups.set(k, g);
+      }
+      for (const u of unknownRows) {
+        const g = groups.get(byDay ? easternDay(`${u.k}:00:00Z`) : u.k);
+        if (g) g.unknown_fields[u.f] = (g.unknown_fields[u.f] || 0) + u.n;
       }
       const out = [...groups.values()].map((g) => {
         const read = g.input + g.cache_read + g.cache_write;
@@ -199,6 +311,12 @@ export function createStore(db) {
           // Shadow rows (free plans) are list price, not a bill: actual is the cost without them.
           shadow_cost_usd: g.shadow_nano / 1e9,
           actual_cost_usd: (g.cost_nano - g.shadow_nano) / 1e9,
+          // actual splits into billed (verified + reconciled) and estimated (locally counted), so an
+          // estimate never reads as a bill: billed + estimated + shadow = cost_usd.
+          billed_cost_usd: g.billed_nano / 1e9,
+          estimated_cost_usd: g.estimated_nano / 1e9,
+          estimated_low_usd: g.estimated_low_nano / 1e9,
+          estimated_high_usd: g.estimated_high_nano / 1e9,
           cache_savings_usd: g.savings_nano / 1e9,
           cache_hit_rate: read ? g.cache_read / read : null,
         };
@@ -223,14 +341,52 @@ export function createStore(db) {
     async sessionSpend(owner, session_id) {
       const row = await first(
         `SELECT COALESCE(SUM(CASE WHEN r = 0 THEN cost_nano END), 0) AS turn_nano,
+                COALESCE(SUM(CASE WHEN r = 0 AND e = 1 THEN cost_nano END), 0) AS turn_est_nano,
+                COALESCE(SUM(CASE WHEN r = 0 AND e = 1 THEN COALESCE(cost_low_nano, cost_nano) END), 0) AS turn_low_nano,
+                COALESCE(SUM(CASE WHEN r = 0 AND e = 1 THEN COALESCE(cost_high_nano, cost_nano) END), 0) AS turn_high_nano,
                 COALESCE(MAX(CASE WHEN r = 1 THEN cost_nano END), 0) AS rollup_nano,
+                MAX(CASE WHEN r = 1 THEN e END) AS rollup_est,
+                COALESCE(MAX(CASE WHEN r = 1 THEN COALESCE(cost_low_nano, cost_nano) END), 0) AS rollup_low_nano,
+                COALESCE(MAX(CASE WHEN r = 1 THEN COALESCE(cost_high_nano, cost_nano) END), 0) AS rollup_high_nano,
                 COALESCE(SUM(CASE WHEN cost_nano IS NULL THEN 1 ELSE 0 END), 0) AS unpriced,
                 COUNT(*) AS turns, MAX(at) AS last_at
-           FROM (SELECT cost_nano, at, (status = 'session_rollup' OR request_id LIKE 'rollup:%') AS r
+           FROM (SELECT cost_nano, cost_low_nano, cost_high_nano, at, (status = 'session_rollup' OR request_id LIKE 'rollup:%') AS r,
+                        (accounting = 'estimated' AND status != 'shadow') AS e
                    FROM turns WHERE owner = ? AND session_id = ?)`,
         owner, session_id,
       );
-      return { spent_nano: Math.max(Number(row?.turn_nano || 0), Number(row?.rollup_nano || 0)), unpriced: Number(row?.unpriced || 0), turns: Number(row?.turns || 0), last_at: row?.last_at || null };
+      const n = (k) => Number(row?.[k] || 0);
+      // The rollup wins only when it is larger; its own accounting state then decides the split.
+      const rollup = n('rollup_nano') > n('turn_nano');
+      const spent = rollup ? n('rollup_nano') : n('turn_nano');
+      const est = rollup ? (n('rollup_est') ? spent : 0) : n('turn_est_nano');
+      const low = rollup ? (n('rollup_est') ? n('rollup_low_nano') : 0) : n('turn_low_nano');
+      const high = rollup ? (n('rollup_est') ? n('rollup_high_nano') : 0) : n('turn_high_nano');
+      return {
+        spent_nano: spent, billed_nano: spent - est, estimated_nano: est, estimated_low_nano: low, estimated_high_nano: high,
+        unpriced: n('unpriced'), turns: n('turns'), last_at: row?.last_at || null,
+      };
+    },
+
+    // Who spent it: the session's lanes and clients (busiest first), how many rows ran on a local
+    // runtime ($0) and how much was shadow (a free plan's list price, not a bill). Budgets use it to
+    // name a session that has no real label and to tell local plan boxes from cloud spend.
+    async sessionMeta(owner, session_id) {
+      const rows = await all(
+        `SELECT lane, client, COUNT(*) AS n,
+                COALESCE(SUM(CASE WHEN status = 'local' THEN 1 ELSE 0 END), 0) AS local_n,
+                COALESCE(SUM(CASE WHEN status = 'shadow' THEN 1 ELSE 0 END), 0) AS shadow_n,
+                COALESCE(SUM(CASE WHEN status = 'shadow' THEN cost_nano ELSE 0 END), 0) AS shadow_nano
+           FROM turns WHERE owner = ? AND session_id = ? GROUP BY lane, client ORDER BY n DESC, lane`,
+        owner, session_id,
+      );
+      const sum = (k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+      return {
+        lane: rows[0]?.lane || null,
+        client: rows[0]?.client || null,
+        lanes: [...new Set(rows.map((r) => r.lane))],
+        turns: sum('n'), local_turns: sum('local_n'), shadow_turns: sum('shadow_n'), shadow_nano: sum('shadow_nano'),
+      };
     },
 
     async getBudget(owner, session_id) {
@@ -279,6 +435,37 @@ export function createStore(db) {
 
     async markBudgetAlerts(ids, at) {
       for (const id of ids) await run('UPDATE budget_events SET notified_at = ? WHERE id = ?', at, id);
+    },
+
+    // Built: receipts a session left (see builtburned.js). Insert-or-ignore on owner + session +
+    // kind + ref, so a hook can re-send every turn and each receipt counts once. Returns, per item,
+    // whether it was new.
+    async recordReceipts(owner, list) {
+      const out = [];
+      const at = new Date().toISOString();
+      for (const r of list) {
+        const res = await run(
+          `INSERT INTO receipts (owner, session_id, kind, ref, title, at, source, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(owner, session_id, kind, ref) DO NOTHING`,
+          owner, r.session_id, r.kind, r.ref, r.title || null, r.at, r.source || null, at,
+        );
+        out.push({ session_id: r.session_id, kind: r.kind, ref: r.ref, new: Number(res?.meta?.changes || 0) > 0 });
+      }
+      return out;
+    },
+    async listReceipts(owner, session_id, limit = 200) {
+      return all('SELECT session_id, kind, ref, title, at, source FROM receipts WHERE owner = ? AND session_id = ? ORDER BY at DESC, id DESC LIMIT ?', owner, session_id, limit);
+    },
+    // { session_id: { kind: n } } for the given sessions.
+    async receiptCounts(owner, session_ids) {
+      if (!session_ids.length) return {};
+      const rows = await all(
+        `SELECT session_id, kind, COUNT(*) AS n FROM receipts WHERE owner = ? AND session_id IN (${session_ids.map(() => '?').join(', ')}) GROUP BY session_id, kind`,
+        owner, ...session_ids,
+      );
+      const out = {};
+      for (const r of rows) (out[r.session_id] ||= {})[r.kind] = r.n;
+      return out;
     },
 
     async createIngestKey(owner, label, keyHash) {

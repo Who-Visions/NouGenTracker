@@ -7,6 +7,8 @@ import { priceTurn, resolvePrice } from './engine.js';
 import { eastern } from './pages.js';
 import { sha256b64u } from './auth.js';
 import { createBudgets, budgetText } from './budget.js';
+import { accountingMeta, confidence } from './accounting.js';
+import { RECEIPT_KINDS, MAX_RECEIPTS, normalizeReceipt, builtBurned, topBuiltBurned } from './builtburned.js';
 
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER = { name: 'nougen-trckr', title: 'NouGen//Trckr', version: '1.0.0' };
@@ -54,18 +56,29 @@ export const TOOLS = [
   {
     name: 'trckr_record_turn',
     title: 'Record a turn',
-    description: 'Save one turn to the ledger and return its cost. Idempotent: the same lane + request_id updates in place. Use for sessions that report usage per turn.',
+    description: 'Save one turn to the ledger and return its cost. Idempotent: the same lane + request_id updates in place. Use for sessions that report usage per turn. accounting says how far the numbers can be trusted: verified (provider-reported usage, the default when a request_id is sent), estimated (tokens counted locally, e.g. a chat app that cannot see its own usage; may omit request_id and carry a cost range and the fields with no telemetry). An estimate returns a receipt_id; send the provider-reported usage later as a verified turn with reconciles=<receipt_id> to replace it in place (never counted twice).',
     inputSchema: {
       type: 'object',
-      required: ['model', 'lane', 'request_id'],
-      properties: { ...TURN_PROPS, lane: { type: 'string', description: 'Lane or machine + agent, e.g. phoebus-opus, blade-ollama' }, request_id: { type: 'string', description: 'The provider request or message id for this turn' }, session_id: { type: 'string' }, client: { type: 'string', description: 'claude-code, codex, gemini-cli, cursor, ollama...' } },
+      required: ['model', 'lane'],
+      properties: {
+        ...TURN_PROPS,
+        lane: { type: 'string', description: 'Lane or machine + agent, e.g. phoebus-opus, blade-ollama' },
+        request_id: { type: 'string', description: 'The provider request or message id for this turn. Required unless accounting is estimated.' },
+        session_id: { type: 'string' },
+        client: { type: 'string', description: 'claude-code, codex, gemini-cli, cursor, ollama...' },
+        accounting: { type: 'string', enum: ['verified', 'estimated', 'reconciled'], description: 'verified: provider-reported usage. estimated: counted locally. reconciled is set by the server when verified usage replaces an estimate.' },
+        unknown: { type: 'array', items: { type: 'string' }, description: 'Fields with no telemetry for this turn, e.g. ["reasoning", "cache"]. Lowers confidence, never drops the turn.' },
+        cost_low_usd: { type: 'number', minimum: 0, description: 'Estimated turns: low end of the cost range' },
+        cost_high_usd: { type: 'number', minimum: 0, description: 'Estimated turns: high end of the cost range' },
+        reconciles: { type: 'string', description: 'Verified turns: the receipt_id of the estimate this usage replaces' },
+      },
     },
     annotations: { title: 'Record a turn', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: 'trckr_session',
     title: 'Session ledger',
-    description: 'Per-turn ledger and totals for one session: tokens, cost, cache hit rate and savings per turn.',
+    description: 'Per-turn ledger and totals for one session: tokens, cost, cache hit rate and savings per turn, plus built vs burned (what it spent against the receipts it left).',
     inputSchema: { type: 'object', required: ['session_id'], properties: { session_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 } } },
     annotations: { title: 'Session ledger', ...READ },
   },
@@ -140,6 +153,34 @@ export const TOOLS = [
     annotations: { title: 'All session budgets', ...READ },
   },
   {
+    name: 'trckr_receipt',
+    title: 'Record what a session built',
+    description: 'Record one or more receipts a session left (built vs burned): a merged PR sha, a deploy id, a shard id, a closed budget, a pushed commit. Idempotent: the same session + kind + ref counts once.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        session_id: { type: 'string', description: 'Session the receipts belong to (default for each receipt)' },
+        kind: { type: 'string', enum: RECEIPT_KINDS },
+        ref: { type: 'string', description: 'sha, deploy id, shard id or url' },
+        title: { type: 'string' },
+        at: { type: 'string', description: 'When it happened (ISO 8601). Defaults to now.' },
+        receipts: {
+          type: 'array',
+          maxItems: MAX_RECEIPTS,
+          items: { type: 'object', required: ['kind', 'ref'], properties: { session_id: { type: 'string' }, kind: { type: 'string', enum: RECEIPT_KINDS }, ref: { type: 'string' }, title: { type: 'string' }, at: { type: 'string' } } },
+        },
+      },
+    },
+    annotations: { title: 'Record what a session built', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'trckr_built_burned',
+    title: 'Built vs burned',
+    description: 'What a session burned (its spend: billed and estimated apart, shadow on its own) against what it built (receipts: PRs merged, deploys, shards, budgets closed, commits), e.g. "$10.07 burned, 8 PRs merged". With no session_id: the top sessions of the last 7 days by spend with their built counts.',
+    inputSchema: { type: 'object', properties: { session_id: { type: 'string' }, days: { type: 'integer', minimum: 1, maximum: 90, default: 7 }, limit: { type: 'integer', minimum: 1, maximum: 50, default: 10 } } },
+    annotations: { title: 'Built vs burned', ...READ },
+  },
+  {
     name: 'trckr_ingest_key',
     title: 'Mint a hook key',
     description: 'Create a key for the per-turn hook (POST /v1/turns). The key is shown once; only its hash is stored. Put it in Keymaker as TRCKR_INGEST_KEY.',
@@ -149,6 +190,8 @@ export const TOOLS = [
 ];
 
 const ok = (text, structured) => ({ content: [{ type: 'text', text }], structuredContent: structured });
+// " ($X billed, $Y estimated ($lo to $hi))" when part of a total is an estimate; nothing otherwise.
+const estText = (x) => (x.estimated_cost_usd ? ` (${fmtUsd(x.billed_cost_usd)} billed, ${fmtUsd(x.estimated_cost_usd)} estimated, ${fmtUsd(x.estimated_low_usd)} to ${fmtUsd(x.estimated_high_usd)})` : '');
 const fail = (text) => ({ content: [{ type: 'text', text }], isError: true });
 const usd = (v) => (v === null || v === undefined ? 'unpriced' : fmtUsd(v));
 const n = (v) => Number(v || 0).toLocaleString('en-US');
@@ -233,10 +276,31 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
     },
 
     async trckr_record_turn(a) {
+      let meta;
+      try {
+        meta = accountingMeta(a, { lane: a.lane, request_id: a.request_id || null, session_id: a.session_id, client: a.client });
+      } catch (err) {
+        return fail(String(err?.message || err));
+      }
       const p = await priceTurn(store, a);
-      const id = await store.recordTurn(tenant, { lane: a.lane, request_id: a.request_id, session_id: a.session_id, client: a.client }, p);
+      let rec;
+      try {
+        rec = await store.recordTurn(tenant, meta, p);
+      } catch (err) {
+        return fail(String(err?.message || err));
+      }
       const budget = a.session_id ? await budgets.evaluate(tenant, a.session_id) : null;
-      return ok(`Recorded on ${a.lane}.\n${turnText(p)}${budget ? `\n${budgetText(budget)}` : ''}`, { id, ...p, budget });
+      if (rec.retained) {
+        // An estimate replayed after reconciliation changes nothing: answer with the row it kept.
+        const r = rec.retained;
+        const t = r.tokens;
+        const text = `Already reconciled on ${r.lane} (receipt ${rec.receipt_id}); this estimate replay was ignored and the verified numbers stand.\n${r.model}: ${r.cost_usd === null ? 'unpriced' : usd(r.cost_usd)}\nTokens: ${n(t.input)} in, ${n(t.cache_read)} cache read, ${n(t.cache_write_5m + t.cache_write_1h)} cache write, ${n(t.output)} out${r.source_url ? `\nPriced from ${r.source_url}, read ${eastern(r.fetched_at)} (snapshot ${r.snapshot_id})` : ''}${budget ? `\n${budgetText(budget)}` : ''}`;
+        const { retained, ...ids } = rec;
+        return ok(text, { ...r, ...ids, retained: true, confidence: confidence(rec.accounting, r.unknown), budget });
+      }
+      const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
+      const acct = `${rec.accounting}${rec.accounting === 'estimated' ? `, receipt ${rec.receipt_id}` : ''}${meta.unknown.length ? `, no telemetry for ${meta.unknown.join(', ')}` : ''}`;
+      return ok(`Recorded on ${a.lane} (${acct}).\n${turnText(p)}${budget ? `\n${budgetText(budget)}` : ''}`, { ...p, ...rec, unknown: meta.unknown, confidence: confidence(rec.accounting, meta.unknown), ...range, budget });
     },
 
     async trckr_budget_set(a) {
@@ -259,7 +323,7 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const rows = await store.listBudgets(tenant, { active: !a.include_closed });
       const list = [];
       for (const r of rows) list.push(await budgets.evaluate(tenant, r.session_id));
-      const rank = { over: 0, warn: 1, ok: 2, closed: 3 };
+      const rank = { over: 0, warn: 1, ok: 2, local: 3, free: 4, closed: 5 };
       list.sort((x, y) => rank[x.state] - rank[y.state] || y.pct - x.pct);
       if (!list.length) return ok('No open budgets.', { budgets: [] });
       return ok(list.map((b) => `${b.state.toUpperCase()}  ${b.label || b.session_id}: ${budgetText(b).replace(/^[^.]*\. /, '')}`).join('\n'), { budgets: list });
@@ -269,18 +333,24 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const turns = await store.listTurns(tenant, { session_id: a.session_id, limit: a.limit || 50 });
       const [tot] = await store.usage(tenant, { group_by: 'session', session_id: a.session_id });
       if (!turns.length) return ok(`No turns recorded for session ${a.session_id}.`, { session_id: a.session_id, turns: [], totals: null });
-      const lines = [`Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
-      for (const t of turns.slice(0, 25)) lines.push(`  ${eastern(t.at)}  ${t.model}  ${n(t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens)} in / ${n(t.output_tokens)} out  ${t.status === 'local' ? '$0 local' : usd(t.cost_usd)}`);
-      return ok(lines.join('\n'), { session_id: a.session_id, totals: tot, turns });
+      const lines = [`Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}${estText(tot)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
+      for (const t of turns.slice(0, 25)) lines.push(`  ${eastern(t.at)}  ${t.model}  ${n(t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens)} in / ${n(t.output_tokens)} out  ${t.status === 'local' ? '$0 local' : usd(t.cost_usd)}${t.accounting === 'verified' ? '' : ` ${t.accounting}`}`);
+      const bb = await builtBurned(store, tenant, a.session_id);
+      lines.splice(1, 0, `Built vs burned: ${bb.text}.`);
+      return ok(lines.join('\n'), { session_id: a.session_id, totals: tot, turns, built_burned: bb });
     },
 
     async trckr_usage(a) {
       const group_by = a.group_by || 'model';
       const since = sinceFrom(a, 7);
       const rows = await store.usage(tenant, { group_by, since, until: a.until, lane: a.lane, session_id: a.session_id });
-      const total = rows.reduce((s, x) => ({ turns: s.turns + x.turns, cost_usd: s.cost_usd + x.cost_usd, tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd }), { turns: 0, cost_usd: 0, tokens: 0, saved: 0 });
-      const lines = [`${total.turns} turns, ${usd(Math.round(total.cost_usd * 1e9) / 1e9)}, ${n(total.tokens)} tokens since ${since ? eastern(since) : 'the start'}. Cache saved ${usd(total.saved)}.`];
-      for (const x of rows.slice(0, 40)) lines.push(`  ${x.key}: ${usd(x.cost_usd)}, ${x.turns} turns, ${n(x.total_tokens)} tokens, hit ${x.cache_hit_rate === null ? 'n/a' : `${(x.cache_hit_rate * 100).toFixed(1)}%`}${x.unpriced ? `, ${x.unpriced} unpriced` : ''}${x.local ? `, ${x.local} local` : ''}`);
+      const SUMS = ['cost_usd', 'actual_cost_usd', 'shadow_cost_usd', 'billed_cost_usd', 'estimated_cost_usd', 'estimated_low_usd', 'estimated_high_usd', 'estimated_turns', 'reconciled_turns', 'unknown_turns'];
+      const total = rows.reduce((s, x) => {
+        for (const f of SUMS) s[f] += x[f] ?? (f === 'actual_cost_usd' ? x.cost_usd : 0);
+        return { ...s, turns: s.turns + x.turns, tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd };
+      }, { turns: 0, tokens: 0, saved: 0, ...Object.fromEntries(SUMS.map((f) => [f, 0])) });
+      const lines = [`${total.turns} turns, ${usd(Math.round(total.cost_usd * 1e9) / 1e9)}${estText(total)}, ${n(total.tokens)} tokens since ${since ? eastern(since) : 'the start'}. Cache saved ${usd(total.saved)}.`];
+      for (const x of rows.slice(0, 40)) lines.push(`  ${x.key}: ${usd(x.cost_usd)}${estText(x)}, ${x.turns} turns, ${n(x.total_tokens)} tokens, hit ${x.cache_hit_rate === null ? 'n/a' : `${(x.cache_hit_rate * 100).toFixed(1)}%`}${x.unpriced ? `, ${x.unpriced} unpriced` : ''}${x.local ? `, ${x.local} local` : ''}`);
       return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, totals: total, rows });
     },
 
@@ -318,6 +388,32 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const results = await refreshAll(store, { only: a.provider, fetchImpl });
       const lines = results.map((x) => (x.ok ? `${x.source}: ${x.changed ? 'new snapshot' : 'unchanged'}, ${x.models} models (${x.snapshot_id})` : `${x.source}: page did not answer, prices stay as last read`));
       return ok(lines.join('\n'), { results });
+    },
+
+    async trckr_receipt(a) {
+      const list = Array.isArray(a.receipts) && a.receipts.length ? a.receipts : [a];
+      if (list.length > MAX_RECEIPTS) return fail(`at most ${MAX_RECEIPTS} receipts per call`);
+      let norm;
+      try {
+        norm = list.map((r) => normalizeReceipt(r, { session_id: a.session_id, source: 'mcp' }));
+      } catch (err) {
+        return fail(String(err?.message || err));
+      }
+      const res = await store.recordReceipts(tenant, norm);
+      const fresh = res.filter((x) => x.new).length;
+      return ok(`Recorded ${fresh} new receipt(s)${res.length > fresh ? `, ${res.length - fresh} already on file` : ''}.`, { recorded: fresh, duplicates: res.length - fresh, receipts: res });
+    },
+
+    async trckr_built_burned(a) {
+      if (a.session_id) {
+        const b = await builtBurned(store, tenant, a.session_id);
+        const lines = [`Session ${a.session_id}: ${b.text}.`];
+        for (const r of b.built.receipts.slice(0, 15)) lines.push(`  ${eastern(r.at)}  ${r.kind}  ${r.ref}${r.title ? `  ${r.title}` : ''}`);
+        return ok(lines.join('\n'), b);
+      }
+      const top = await topBuiltBurned(store, tenant, { days: a.days || 7, limit: a.limit || 10 });
+      if (!top.sessions.length) return ok(`No session spend in the last ${top.days} days.`, top);
+      return ok([`Top sessions by burn, last ${top.days} days:`, ...top.sessions.map((x) => `  ${x.label}: ${x.text}`)].join('\n'), top);
     },
 
     async trckr_ingest_key(a) {

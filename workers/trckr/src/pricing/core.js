@@ -4,7 +4,9 @@
 // invents a rate: a field the page does not publish stays null, and a model the parsers
 // cannot read is reported as unknown. That rule is the whole product.
 
-export const PARSER_VERSION = 'trckr-parse/1';
+// Bump whenever a parser change alters what an unchanged page yields: refreshAll keeps the stored
+// snapshot as-is while (body hash, parser version) match, so fixed rows never land without a bump.
+export const PARSER_VERSION = 'trckr-parse/2';
 
 // USD per 1M tokens fields a band may carry. A field absent from the provider's page is null.
 export const RATE_FIELDS = ['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h'];
@@ -36,6 +38,9 @@ export function modelCandidates(raw) {
   out.push(noDate);
   const noLatest = noDate.replace(/-(?:latest|preview|exp)$/, '');
   out.push(noLatest);
+  // A reasoning-effort suffix ("gemini-4-neon-low", "gpt-5-high") selects how long the model
+  // thinks, not a different price card: the extra tokens are billed as output at the base rate.
+  out.push(noLatest.replace(/-(?:minimal|low|medium|high|xhigh|max)$/, ''));
   return [...new Set(out.filter(Boolean))];
 }
 
@@ -64,7 +69,12 @@ export function dollars(cell) {
 
 // Invariant gates, ported from pricing_live.py. A row that fails a gate is rejected and
 // surfaces as unknown, never "fixed up".
-export function gateBand(rates, ceiling = 1000) {
+//
+// allowInverted: sources that publish rates as named JSON fields (OpenRouter, Hugging Face) cannot
+// transpose columns, so output < input there is a real (if unusual) price. The gate then passes and
+// the caller flags the row instead. Table parsers keep the transposition gate.
+export function gateBand(rates, opts = {}) {
+  const { ceiling = 1000, allowInverted = false } = typeof opts === 'number' ? { ceiling: opts } : opts;
   for (const f of RATE_FIELDS) {
     const v = rates[f];
     if (v === null || v === undefined) continue;
@@ -74,11 +84,16 @@ export function gateBand(rates, ceiling = 1000) {
   if (rates.input === null || rates.output === null) return 'input or output missing';
   if (rates.input === 0 && rates.output === 0) return null; // published free tier, e.g. a free OpenRouter lane
   if (rates.input <= 0 || rates.output <= 0) return 'input and output must be > 0';
-  if (rates.output < rates.input) return `output ${rates.output} < input ${rates.input} (column transposition)`;
-  if (rates.cache_read !== null && rates.cache_read !== undefined && rates.cache_read >= rates.input)
-    return `cache_read ${rates.cache_read} >= input ${rates.input}`;
+  if (rates.output < rates.input && !allowInverted) return `output ${rates.output} < input ${rates.input} (column transposition)`;
+  // A cached read billed at the full input rate is zero savings, not an error. Only a cache read
+  // dearer than a fresh read is impossible.
+  if (rates.cache_read !== null && rates.cache_read !== undefined && rates.cache_read > rates.input)
+    return `cache_read ${rates.cache_read} > input ${rates.input}`;
   return null;
 }
+
+// Output priced below input, accepted from a named-field source; shown so a reader can check it.
+export const isInverted = (rates) => rates.output < rates.input && rates.input > 0;
 
 // ---- exact money math -------------------------------------------------------------------
 // Rates are USD per 1M tokens with at most 6 decimals. Scaled to integer micro-dollars per

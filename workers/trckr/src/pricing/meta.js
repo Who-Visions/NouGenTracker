@@ -18,11 +18,55 @@ const strip = (s) =>
     .replace(/[*_`|]/g, ' ')
     .replace(/\s+/g, ' ');
 
+// The live page is a client-rendered app: its cards reach a plain fetch only as data inside
+// <script> tags (Next.js __NEXT_DATA__ / RSC chunks), which strip() drops. This lifts that data into
+// the same "Input $x Cached input $y Output $z" text the card parser reads, so one parser serves
+// both shapes. Only keys that name a price are read, so a context window or token count is never
+// taken for a rate.
+const unescapeJs = (s) =>
+  s
+    .replace(/\\u0024/gi, '$')
+    .replace(/\\u0022/gi, '"')
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, '\\');
+
+const PRICE_KEY = /"([A-Za-z_]*(?:input|output|prompt|completion|cache|cached)[A-Za-z_]*)"\s*:\s*"?\$?\s*([0-9]+(?:\.[0-9]+)?)"?/gi;
+const LABELLED = /"(?:label|name|title|type)"\s*:\s*"(cached input|cache read|input|output)(?: price)?"\s*,\s*"(?:value|price|amount|usd)"\s*:\s*"?\$?\s*([0-9]+(?:\.[0-9]+)?)"?/gi;
+
+function labelFor(key) {
+  const k = key.toLowerCase();
+  if (!/price|cost|usd|per_?m|per_?million|mtok|rate/.test(k)) return null;
+  if (/write|creation/.test(k)) return null;
+  if (/cache|cached/.test(k)) return 'Cached input';
+  if (/input|prompt/.test(k)) return 'Input';
+  if (/output|completion/.test(k)) return 'Output';
+  return null;
+}
+
+export function scriptData(html) {
+  const parts = [];
+  for (const m of String(html || '').matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const js = unescapeJs(m[1]);
+    if (!/muse-spark/i.test(js)) continue;
+    const text = js
+      .replace(LABELLED, (_, label, v) => ` ${/^cache/i.test(label) ? 'Cached input' : label} $${v} `)
+      .replace(PRICE_KEY, (all, key, v) => {
+        const label = labelFor(key);
+        if (!label) return ' ';
+        // "input_cost_per_token": 0.00000125 is the same card in USD per token.
+        const perToken = /per_?token/i.test(key) && !/million|per_?1?m(?:tok)?\b/i.test(key);
+        return ` ${label} $${perToken ? Number((Number(v) * 1e6).toPrecision(12)) : v} `;
+      });
+    parts.push(text.replace(/[{}[\]",:]/g, ' '));
+  }
+  return parts.join(' ');
+}
+
 const ID = /\b(muse-spark(?:-\d+(?:\.\d+)*)?(?:-contributor)?)\b/gi;
 
 // Rate after a label within the card's own text, e.g. "Cached input $0.15".
 function rateAfter(card, label) {
-  const m = card.match(new RegExp(`${label}\\s*:?\\s*(\\$\\s*[0-9]+(?:\\.[0-9]+)?)`, 'i'));
+  const m = card.match(new RegExp(`\\b${label}\\b(?:\\s+price)?\\s*:?\\s*(\\$\\s*[0-9]+(?:\\.[0-9]+)?)`, 'i'));
   return m ? dollars(m[1]) : null;
 }
 
@@ -33,7 +77,7 @@ const newer = (a, b) => {
 };
 
 export function parseMeta(text) {
-  const body = strip(text);
+  const body = `${strip(text)} ${scriptData(text)}`.replace(/\s+/g, ' ');
   const models = [];
   const rejected = [];
   const hits = [...body.matchAll(ID)];

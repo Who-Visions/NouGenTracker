@@ -13,6 +13,7 @@ test('model ids normalize the way clients report them', () => {
   assert.equal(normalizeModel('Claude Opus 5.5'), 'claude-opus-5-5');
   assert.equal(normalizeModel('models/gemini-2.5-pro'), 'gemini-2-5-pro');
   assert.deepEqual(modelCandidates('anthropic/claude-sonnet-4-5-20250929'), ['anthropic/claude-sonnet-4-5-20250929', 'claude-sonnet-4-5-20250929', 'claude-sonnet-4-5']);
+  assert.deepEqual(modelCandidates('gemini-4-neon-low'), ['gemini-4-neon-low', 'gemini-4-neon']);
 });
 
 test('money math is exact (nano-USD, half-even)', () => {
@@ -26,7 +27,9 @@ test('money math is exact (nano-USD, half-even)', () => {
 test('gates refuse impossible bands', () => {
   assert.equal(gateBand({ input: 3, output: 15, cache_read: 0.3 }), null);
   assert.match(gateBand({ input: 15, output: 3 }), /output/);
-  assert.match(gateBand({ input: 3, output: 15, cache_read: 3 }), /cache/);
+  assert.equal(gateBand({ input: 3, output: 15, cache_read: 3 }), null); // zero savings, not invalid
+  assert.match(gateBand({ input: 3, output: 15, cache_read: 4 }), /cache/);
+  assert.equal(gateBand({ input: 15, output: 3 }, { allowInverted: true }), null);
   assert.deepEqual(parseThreshold('prompts <= 200k tokens'), { max_prompt_tokens: 200000 });
   assert.deepEqual(parseThreshold('(<272K context length)'), { max_prompt_tokens: 271999 });
 });

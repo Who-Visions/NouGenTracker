@@ -43,6 +43,9 @@ export function normalizeTurn(t) {
     plan: t.plan ? String(t.plan).toLowerCase().trim().slice(0, 40) : null,
     // Session totals summed over many requests: tiers are per request, so price at the base tier.
     rollup: t.rollup === true,
+    // Which page read to price from, when it is not the read at the turn (re-pricing a turn whose
+    // read did not list the model). Price bands are still chosen by the turn's own date.
+    snapshot_at: t.snapshot_at ? isoAt(t.snapshot_at) : null,
   };
 }
 
@@ -61,11 +64,20 @@ function pickBand(model, t) {
   );
 }
 
-function findModel(snapshot, raw) {
+export function findModel(snapshot, raw) {
   const cands = modelCandidates(raw);
   for (const c of cands) {
     const hit = snapshot.models.find((m) => m.model === c || (m.aliases || []).includes(c));
     if (hit) return hit;
+  }
+  // OpenRouter lists some models only as a ":free" variant. A client that logs the id without
+  // the suffix can only have called that variant, so it resolves there; when a paid listing also
+  // exists the turn stays unpriced rather than guessed.
+  for (const c of cands) {
+    if (c.endsWith(':free')) continue;
+    const free = snapshot.models.find((m) => m.model === `${c}:free`);
+    const paid = snapshot.models.some((m) => m.model === c || m.model.startsWith(`${c}:`) && m.model !== `${c}:free`);
+    if (free && !paid) return free;
   }
   return null;
 }
@@ -80,16 +92,35 @@ export async function resolvePrice(store, turn) {
   }
   const order = t.provider && FIRST_PARTY.includes(t.provider) ? [t.provider] : FIRST_PARTY;
   for (const source of order) {
-    let snap = await store.snapshotAt(source, t.at);
+    let snap = await store.snapshotAt(source, t.snapshot_at || t.at);
     let basis = 'read at or before the turn';
     if (!snap) {
       snap = await store.earliestSnapshot(source);
       basis = 'turn predates the first read of this page; earliest read used';
     }
     if (!snap) continue;
-    const model = findModel(snap, t.model);
-    if (!model) continue;
+    let model = findModel(snap, t.model);
+    if (!model) {
+      // The page read at the turn's time predates this model; fall back to the newest read. If the price moved between the
+      // read that first listed the model and the newest one, the turn is billed at the newer rate.
+      const later = await store.latestSnapshot(source);
+      let m = later && later.snapshot_id !== snap.snapshot_id ? findModel(later, t.model) : null;
+      if (m) {
+        snap = later;
+        basis = 'model not on the page read at the turn; later read used';
+      } else {
+        // Dropped from the page before the turn: bill at the last rate the provider published.
+        const prior = store.lastSnapshotListing ? await store.lastSnapshotListing(source, modelCandidates(t.model), t.at) : null;
+        m = prior ? findModel(prior, t.model) : null;
+        if (!m) continue;
+        snap = prior;
+        basis = `model no longer on the page; last published rate (read ${prior.fetched_at.slice(0, 10)}) used`;
+      }
+      model = m;
+    }
     const b = pickBand(model, t);
+    if (!b && model.unit_prices?.length && !model.bands.length)
+      return { found: false, reason: `${model.display} is priced per ${[...new Set(model.unit_prices.map((u) => u.unit))].join(', ')} on its page, not per token`, source, unit_prices: model.unit_prices };
     if (!b) return { found: false, reason: `${model.display} has no published band for a ${promptSize(t)}-token prompt on ${t.at.slice(0, 10)}`, source };
     return {
       found: true,

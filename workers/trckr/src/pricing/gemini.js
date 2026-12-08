@@ -35,26 +35,34 @@ function rows(table) {
     .filter((c) => c.length >= 3);
 }
 
+// Splits one paid-tier cell into token rates and per-unit rates. text: per-token rates for text (or
+// untagged) tokens. media: per-token rates tagged audio/image/video only, used when a model has no
+// text rate for that field (a TTS model's output is audio tokens). units: rates per second, image,
+// character and the like, which are not per-token and are recorded with their unit, never billed
+// against a token count.
+const PER_UNIT = /per\s+((?:\d[\d,]*\s*)?(?:s|secs?|seconds?|mins?|minutes?|images?|characters?|chars?|pages?|videos?|frames?)\b(?:\s+(?:audio|video|image|output))?)/i;
+
 function entries(paid, unit) {
-  const out = [];
+  const out = { text: [], media: [], units: [] };
   for (const piece of paid.split('\n').map((s) => s.trim()).filter(Boolean)) {
     if (/storage|per hour|\/\s*1,000\b(?!,)|per 1,000 (?:requests|search|grounded)/i.test(piece)) continue;
-    const paren = piece.match(/\(([^)]*)\)/);
-    if (paren && /audio|image|video/i.test(paren[1]) && !/text/i.test(paren[1])) continue;
     const v = dollars(piece);
     if (v === null) continue;
+    const until = piece.match(/\bthrough\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})/i);
+    const from = piece.match(/\b(?:starting|effective|from|after)\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})/i);
+    const when = { from: from ? isoDate(from[1]) : null, until: until ? isoDate(until[1]) : null };
+    const per = piece.match(PER_UNIT);
+    if (per) {
+      out.units.push({ usd: v, unit: per[1].replace(/\s+/g, ' ').toLowerCase(), ...when });
+      continue;
+    }
     const pieceUnit = detectUnit(piece) ?? unit;
     if (pieceUnit === null) continue;
     const th = parseThreshold(piece.replace(/\$[0-9.]+/, '')) || {};
-    const until = piece.match(/\bthrough\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})/i);
-    const from = piece.match(/\b(?:starting|effective|from|after)\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})/i);
-    out.push({
-      v: v * pieceUnit,
-      min: th.min_prompt_tokens ?? null,
-      max: th.max_prompt_tokens ?? null,
-      from: from ? isoDate(from[1]) : null,
-      until: until ? isoDate(until[1]) : null,
-    });
+    const e = { v: v * pieceUnit, min: th.min_prompt_tokens ?? null, max: th.max_prompt_tokens ?? null, ...when };
+    const paren = piece.match(/\(([^)]*)\)/);
+    if (paren && /audio|image|video/i.test(paren[1]) && !/text/i.test(paren[1])) out.media.push({ ...e, modality: paren[1].trim().toLowerCase() });
+    else out.text.push(e);
   }
   return out;
 }
@@ -98,10 +106,36 @@ export function parseGemini(text) {
     }
     const display = head[1].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim();
     const id = normalizeModel(sectionId);
-    if (!found.input?.length || !found.output?.length) {
+    // Per-unit rates (per second, per image, per character) are kept with their unit.
+    const unit_prices = [];
+    for (const [field, e] of Object.entries(found))
+      for (const u of e.units)
+        unit_prices.push({ field, unit: u.unit, usd: u.usd, valid_from: u.from, valid_until: u.until ? dayAfter(u.until) : null });
+    const notes = [];
+    const tokens = (field) => {
+      const e = found[field];
+      if (!e) return e;
+      if (e.text.length || !e.media.length) return e.text;
+      notes.push(`${field} billed as ${e.media[0].modality} tokens`);
+      return e.media;
+    };
+    const tin = tokens('input');
+    const tout = tokens('output');
+    if (!tin?.length || !tout?.length) {
+      if (unit_prices.length) {
+        // Priced per unit, not per token: listed with its unit, never billed against a token count.
+        for (const [field, list] of [['input', tin], ['output', tout]])
+          for (const e of list || [])
+            unit_prices.push({ field, unit: '1M tokens', usd: e.v, valid_from: e.from, valid_until: e.until ? dayAfter(e.until) : null });
+        models.push({ provider: 'google', model: id, display, notes: `priced per ${[...new Set(unit_prices.filter((u) => u.unit !== '1M tokens').map((u) => u.unit))].join(', ')}, not per token`, aliases: [], bands: [], unit_prices });
+        continue;
+      }
       if (found.input || found.output) rejected.push({ model: id, reason: 'no paid text input/output price on the page' });
       continue;
     }
+    found.input = tin;
+    found.output = tout;
+    found.cache_read = found.cache_read ? found.cache_read.text : null;
     const bands = [];
     for (const e of found.input) {
       const out = match(found.output, e);
@@ -132,7 +166,7 @@ export function parseGemini(text) {
     // ids mentioned in callouts such as "requests now route to ...".
     const badge = section.match(/^\s*\*\[`[^\n]*$/m);
     const aliases = badge ? [...badge[0].matchAll(/`((?:gemini|gemma)[a-z0-9.\-]*)`/g)].map((m) => normalizeModel(m[1])) : [];
-    models.push({ provider: 'google', model: id, display, notes: null, aliases: [...new Set(aliases)].filter((a) => a !== id), bands });
+    models.push({ provider: 'google', model: id, display, notes: notes.length ? notes.join('; ') : null, aliases: [...new Set(aliases)].filter((a) => a !== id), bands, ...(unit_prices.length ? { unit_prices } : {}) });
   }
   return { models, rejected };
 }

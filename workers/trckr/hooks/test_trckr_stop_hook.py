@@ -17,10 +17,20 @@ HERE = Path(__file__).parent
 
 
 class Fake(BaseHTTPRequestHandler):
-    calls, reject, fail, poison = [], set(), [0], set()
+    calls, reject, fail, poison, receipts, receipts_fail = [], set(), [0], set(), [], [0]
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.path == "/v1/receipts":
+            code = 503 if Fake.receipts_fail[0] else 200
+            Fake.receipts_fail[0] = max(0, Fake.receipts_fail[0] - 1)
+            if code == 200:
+                Fake.receipts.append(body["receipts"])
+            self.send_response(code)
+            self.send_header("content-length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         if Fake.fail[0]:
             Fake.fail[0] -= 1
             self.send_response(503)
@@ -71,6 +81,7 @@ class HookTest(unittest.TestCase):
         self.h = importlib.reload(importlib.import_module("trckr_stop_hook"))
         urllib.request.urlopen = REAL_URLOPEN
         Fake.calls.clear(); Fake.reject.clear(); Fake.poison.clear(); Fake.fail[0] = 0
+        Fake.receipts.clear(); Fake.receipts_fail[0] = 0
         self.tx = d / "s1.jsonl"
         self.hook = {"session_id": "s1", "transcript_path": str(self.tx)}
 
@@ -185,6 +196,57 @@ class HookTest(unittest.TestCase):
         self.tx.write_text(row("c"))
         self.h.run(self.hook, "k")
         self.assertEqual(self.sent_ids(), ["a", "b", "c"])
+
+    def test_discovers_receipts_from_tool_results_only(self):
+        import trckr_receipts as r
+        rows = [json.loads(x) for x in (HERE / "fixtures" / "built_session.jsonl").read_text().splitlines()]
+        got = {(x["kind"], x["ref"]): x for x in r.discover(rows, "s1")}
+        self.assertEqual(sorted(got), sorted([
+            ("commit", "1a2b3c4"), ("commit", "5d6e7f8"),
+            ("pr_merged", "a" * 39 + "1"), ("pr_merged", "Who-Visions/NouGenTracker#85"),
+            ("shard", "shd_7f3a9c"), ("deploy", "0b9c8d7e-1111-2222-3333-444455556666"),
+        ]))
+        self.assertEqual(got[("pr_merged", "a" * 39 + "1")]["title"], "Who-Visions/NouGenTracker#84")
+        self.assertEqual(got[("commit", "1a2b3c4")]["title"], "feat/built-burned: Trckr: built vs burned")
+        self.assertEqual(got[("deploy", "0b9c8d7e-1111-2222-3333-444455556666")]["at"], "2026-12-08T05:06:00Z")
+        self.assertEqual(r.discover([{"type": "user", "message": {"content": [{"type": "tool_result", "content": None}]}}, "junk", None], "s1"), [])
+
+    def test_hook_posts_receipts_and_queues_them_through_an_outage(self):
+        self.tx.write_text((HERE / "fixtures" / "built_session.jsonl").read_text())
+        Fake.receipts_fail[0] = 1
+        self.h.run(self.hook, "k")
+        self.assertEqual(Fake.receipts, [])
+        self.assertIn("receipts post failed", self.hook_log())
+        self.h.run(self.hook, "k")  # nothing new in the transcript; the queue drains
+        self.assertEqual(len(Fake.receipts[0]), 6)
+        self.assertFalse((Path(os.environ["TRCKR_STATE_DIR"]) / "s1.receipts.json").exists())
+        self.assertEqual({x["session_id"] for x in Fake.receipts[0]}, {"s1"})
+
+    def test_commit_then_push_in_a_later_run_still_records_the_commit(self):
+        lines = (HERE / "fixtures" / "built_session.jsonl").read_text().splitlines(keepends=True)
+        self.tx.write_text("".join(lines))
+        self.h.run(self.hook, "k")
+        one_pass = {(x["kind"], x["ref"], x["title"]) for c in Fake.receipts for x in c}
+        self.tearDown(); self.setUp()
+        self.tx.write_text("".join(lines[:3]))  # the commit turn only
+        self.h.run(self.hook, "k")
+        with self.tx.open("a") as fh:
+            fh.write("".join(lines[3:]))  # the new-branch push and the rest, a later turn
+        self.h.run(self.hook, "k")
+        two_pass = {(x["kind"], x["ref"], x["title"]) for c in Fake.receipts for x in c}
+        self.assertIn(("commit", "1a2b3c4", "feat/built-burned: Trckr: built vs burned"), two_pass)
+        self.assertEqual(two_pass, one_pass)
+
+    def test_commit_in_one_transcript_never_satisfies_a_push_in_another(self):
+        lines = (HERE / "fixtures" / "built_session.jsonl").read_text().splitlines(keepends=True)
+        self.tx.write_text("".join(lines[:3]))  # main session: the commit only
+        self.h.run(self.hook, "k")
+        sub = self.tx.with_suffix("") / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-1.jsonl").write_text("".join(lines[3:]))  # a subagent's same-name branch push
+        self.h.run(self.hook, "k")
+        got = {(x["kind"], x["ref"]) for c in Fake.receipts for x in c}
+        self.assertNotIn(("commit", "1a2b3c4"), got)
 
 
 if __name__ == "__main__":

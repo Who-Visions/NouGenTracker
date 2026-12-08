@@ -28,6 +28,34 @@ test('a Claude turn is priced per component from the page, with provenance', asy
   assert.ok(Math.abs(p.cache_hit_rate - 50_000 / 53_000) < 1e-12);
 });
 
+test('a model missing from the page read at the turn is priced from the later read that lists it', async () => {
+  const band = { min_prompt_tokens: null, max_prompt_tokens: null, valid_from: null, valid_until: null, input: 3, output: 15, cache_read: 0.15, cache_write_5m: null, cache_write_1h: null };
+  const old = { snapshot_id: 'a', source: 'google', models: [] };
+  const later = { snapshot_id: 'b', source: 'google', models: [{ provider: 'google', model: 'gemini-4-neon', display: 'Gemini 4 Neon', bands: [band] }] };
+  const store = { snapshotAt: async () => old, earliestSnapshot: async () => old, latestSnapshot: async () => later };
+  const p = await priceTurn(store, { provider: 'google', model: 'gemini-4-neon-low', at: '2026-12-03T00:00:00Z', input_tokens: 1_000_000, output_tokens: 0 });
+  assert.equal(p.status, 'priced');
+  assert.equal(p.cost_usd, 3);
+  assert.equal(p.price.ref.snapshot_id, 'b');
+  assert.match(p.price.basis, /later read/);
+});
+
+test('a model dropped from the page before the turn bills at its last published rate', async () => {
+  const store = freshStore();
+  const band = { min_prompt_tokens: null, max_prompt_tokens: null, valid_from: null, valid_until: null, input: 0.3, output: 2.5, cache_read: null, cache_write_5m: null, cache_write_1h: null };
+  const base = { source: 'google', source_url: 'u', page_url: 'p', http_status: 200, body_sha256: 'x', parser: 'trckr-parse/2', rejected: [] };
+  await store.saveSnapshot({ ...base, snapshot_id: 'old', fetched_at: '2026-11-24T00:00:00.000Z', models: [{ provider: 'google', model: 'gemini-2-5-flash', display: 'Gemini 2.5 Flash', bands: [band] }] });
+  await store.saveSnapshot({ ...base, snapshot_id: 'new', fetched_at: '2026-12-02T00:00:00.000Z', models: [{ provider: 'google', model: 'gemini-2-5-flash-lite', display: 'Lite', bands: [band] }] });
+  const p = await priceTurn(store, { provider: 'google', model: 'gemini-2.5-flash', at: '2026-12-04T00:00:00Z', input_tokens: 1_000_000, output_tokens: 0 });
+  assert.equal(p.status, 'priced');
+  assert.equal(p.cost_usd, 0.3);
+  assert.equal(p.price.ref.snapshot_id, 'old');
+  assert.match(p.price.basis, /last published rate \(read 2026-11-24\)/);
+  // The lite listing does not capture a plain flash id by prefix.
+  const later = await priceTurn(store, { provider: 'google', model: 'gemini-2.5-flash', at: '2026-11-20T00:00:00Z', input_tokens: 1, output_tokens: 0 });
+  assert.equal(later.price.ref.snapshot_id, 'old');
+});
+
 test('prompt-size tier: the same model bills a long prompt at the long rate', async () => {
   const store = await loaded();
   const short = await priceTurn(store, { provider: 'anthropic', model: 'claude-haiku-5-5', at: '2026-11-24T04:00:00Z', input_tokens: 100_000, output_tokens: 1000 });
@@ -115,4 +143,26 @@ test('cache_estimated: a sender-computed split is kept and priced the same, neve
   assert.equal(p.status, 'priced');
   assert.equal(p.cost_usd, 0.04, 'same price as a measured split: the flag labels the split, never the rate');
   assert.equal(p.turn.cache_estimated, true);
+});
+
+test('a reasoning-effort suffix prices at the base model, and an unknown model still stays unpriced', async () => {
+  const store = await loaded();
+  const base = { provider: 'google', at: '2026-11-24T04:00:00Z', input_tokens: 1000, output_tokens: 1000 };
+  const plain = await priceTurn(store, { ...base, model: 'gemini-2.5-flash' });
+  const effort = await priceTurn(store, { ...base, model: 'gemini-2.5-flash-low' });
+  assert.equal(plain.status, 'priced');
+  assert.equal(effort.status, 'priced');
+  assert.equal(effort.cost_nano, plain.cost_nano);
+  assert.notEqual((await priceTurn(store, { ...base, model: 'gemini-nonexistent-high' })).status, 'priced');
+});
+
+test('an id logged without ":free" resolves to the free listing only when no paid one exists', async () => {
+  const { findModel } = await import('../src/engine.js');
+  const free = { model: 'nvidia/nemotron-x:free', bands: [] };
+  assert.equal(findModel({ models: [free] }, 'nvidia/nemotron-x'), free);
+  const paid = { model: 'nvidia/nemotron-x', bands: [] };
+  assert.equal(findModel({ models: [free, paid] }, 'nvidia/nemotron-x'), paid);
+  const otherPaid = { model: 'nvidia/nemotron-x:nitro', bands: [] };
+  assert.equal(findModel({ models: [free, otherPaid] }, 'nvidia/nemotron-x'), null);
+
 });
