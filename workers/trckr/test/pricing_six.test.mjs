@@ -9,6 +9,7 @@ import { parseHuggingFace } from '../src/pricing/huggingface.js';
 import { parseMeta } from '../src/pricing/meta.js';
 import { parseOpenAI } from '../src/pricing/openai.js';
 import { parseOpenRouter } from '../src/pricing/openrouter.js';
+import { PARSER_VERSION, sha256Hex } from '../src/pricing/core.js';
 import { refreshAll } from '../src/pricing/pool.js';
 import { clock, fixture, fixtureFetch, freshStore } from './helpers.mjs';
 
@@ -124,4 +125,28 @@ test('huggingface: inverted rows are accepted with a flag; malformed rows still 
   assert.deepEqual([models[0].bands[0].input, models[0].bands[0].output], [0.34, 0.1]);
   assert.match(models[0].flags[0], /inverted/);
   assert.deepEqual(rejected.map((r) => r.model), ['x/neg:p']);
+});
+
+// 7. A parser fix reaches pools whose provider page bytes did not change: the version bump makes
+// the stored (body hash, parser) pair stale, so the same page is reparsed and the new rows saved.
+test('parser version bump: an unchanged page parsed under the old version is reparsed on refresh', async () => {
+  const store = freshStore();
+  const body = fixture('gemini_pricing.md');
+  const body_sha256 = await sha256Hex(body);
+  const old = 'trckr-parse/1';
+  const fresh = parseGemini(body);
+  // What the old parser stored: the same page, minus the per-unit TTS row it could not read.
+  await store.saveSnapshot({
+    source: 'google', source_url: 'https://ai.google.dev/gemini-api/docs/pricing.md.txt', page_url: 'p',
+    fetched_at: '2026-12-07T01:00:00.000Z', http_status: 200, body_sha256, parser: old,
+    snapshot_id: (await sha256Hex(`google|${body_sha256}|${old}`)).slice(0, 24),
+    models: fresh.models.filter((m) => m.model !== 'gemini-3-8-flash-tts'), rejected: [],
+  });
+  assert.ok(!(await store.latestSnapshot('google')).models.some((m) => m.model === 'gemini-3-8-flash-tts'));
+  const [r] = await refreshAll(store, { only: 'google', fetchImpl: fixtureFetch(), now: clock('2026-12-08T01:00:00Z') });
+  assert.equal(r.changed, true);
+  const latest = await store.latestSnapshot('google');
+  assert.equal(latest.parser, PARSER_VERSION);
+  assert.notEqual(PARSER_VERSION, old);
+  assert.ok(latest.models.some((m) => m.model === 'gemini-3-8-flash-tts'), 'the TTS row the fixed parser reads is now stored');
 });
