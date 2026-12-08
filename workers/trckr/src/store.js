@@ -56,20 +56,6 @@ function retainedView(r) {
   };
 }
 
-// The stored numbers of a turn row, shaped for a caller's response.
-function retainedView(r) {
-  return {
-    lane: r.lane, session_id: r.session_id, model: r.model, provider: r.provider, at: r.at, status: r.status,
-    cost_usd: r.cost_nano === null ? null : nanoToUsd(r.cost_nano),
-    tokens: {
-      input: r.input_tokens, output: r.output_tokens, cache_read: r.cache_read_tokens,
-      cache_write_5m: r.cache_write_5m_tokens, cache_write_1h: r.cache_write_1h_tokens, reasoning: r.reasoning_tokens,
-    },
-    unknown: r.unknown_json ? JSON.parse(r.unknown_json) : [],
-    snapshot_id: r.snapshot_id, source_url: r.source_url, fetched_at: r.price_fetched_at,
-  };
-}
-
 export function createStore(db) {
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
