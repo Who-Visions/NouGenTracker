@@ -30,6 +30,33 @@ CLIENT = BIN / "client.py"
 TURNS = BIN / "turns.py"
 
 
+def _stub_muse_helper():
+    """client.py imports the Muse VM's credential helper at load time.
+
+    It only exists on the Muse box (/opt/muse/...), so CI gets a stand-in
+    module. Tests never reach the live server, so the stub only has to
+    import; calling it is a test bug and raises.
+    """
+    if "dynamic_credentials" in sys.modules:
+        return
+    import types
+
+    stub = types.ModuleType("dynamic_credentials")
+
+    class DynamicCredentialError(Exception):
+        pass
+
+    def add_surrogate_to_request(*_args, **_kwargs):
+        raise DynamicCredentialError("test stub: no Muse credential helper in CI")
+
+    stub.DynamicCredentialError = DynamicCredentialError
+    stub.add_surrogate_to_request = add_surrogate_to_request
+    sys.modules["dynamic_credentials"] = stub
+
+
+_stub_muse_helper()
+
+
 def _load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
