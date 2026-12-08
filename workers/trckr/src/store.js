@@ -468,8 +468,19 @@ export function createStore(db) {
       return out;
     },
 
-    async createIngestKey(owner, label, keyHash) {
-      await run('INSERT INTO ingest_keys (key_hash, owner, label, created_at) VALUES (?, ?, ?, ?)', keyHash, owner, label, new Date().toISOString());
+    // With max set, the count check and the insert are one statement, so concurrent calls
+    // cannot push an account past its cap. Returns true when the key was stored.
+    async createIngestKey(owner, label, keyHash, max = null) {
+      if (max === null) {
+        await run('INSERT INTO ingest_keys (key_hash, owner, label, created_at) VALUES (?, ?, ?, ?)', keyHash, owner, label, new Date().toISOString());
+        return true;
+      }
+      const r = await run(
+        `INSERT INTO ingest_keys (key_hash, owner, label, created_at)
+           SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM ingest_keys WHERE owner = ?) < ?`,
+        keyHash, owner, label, new Date().toISOString(), owner, max,
+      );
+      return Number(r?.meta?.changes ?? r?.changes ?? 0) > 0;
     },
     async ingestOwner(keyHash) {
       const r = await first('SELECT owner, label FROM ingest_keys WHERE key_hash = ?', keyHash);

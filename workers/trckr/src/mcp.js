@@ -434,11 +434,11 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
     async trckr_ingest_key(a) {
       const label = String(a.label || '').trim().slice(0, 60);
       if (!label) return fail('Give the key a label, e.g. the machine and lane that will use it.');
-      if (!fleet && (await store.listIngestKeys(tenant)).length >= MAX_TENANT_KEYS) return fail(`This account already has ${MAX_TENANT_KEYS} hook keys, the most it can hold.`);
       const raw = new Uint8Array(32);
       crypto.getRandomValues(raw);
       const key = `trk_${btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
-      await store.createIngestKey(tenant, label, await sha256b64u(key));
+      const stored = await store.createIngestKey(tenant, label, await sha256b64u(key), fleet ? null : MAX_TENANT_KEYS);
+      if (!stored) return fail(`This account already has ${MAX_TENANT_KEYS} hook keys, the most it can hold.`);
       return ok(`Hook key for ${label} (shown once, ${fleet ? 'store it in Keymaker as TRCKR_INGEST_KEY' : 'keep it somewhere safe'}):\n${key}`, { label, key });
     },
     async trckr_history(a) {
