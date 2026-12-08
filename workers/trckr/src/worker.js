@@ -141,6 +141,12 @@ export function makeApp(env, deps = {}) {
         out.push({ ok: false, request_id: t.request_id || null, error: String(err?.message || err).slice(0, 200) });
         continue;
       }
+      if (rec.retained) {
+        // An estimate replayed after reconciliation changes nothing: report the row it kept.
+        const r = rec.retained;
+        out.push({ ok: true, request_id: rec.request_id, status: r.status, cost_usd: r.cost_usd, accounting: rec.accounting, receipt_id: rec.receipt_id, retained: true, tokens: r.tokens, ...(r.unknown.length ? { unknown: r.unknown } : {}), source_url: r.source_url, fetched_at: r.fetched_at });
+        continue;
+      }
       const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
       out.push({ ok: true, request_id: rec.request_id, status: p.status, cost_usd: p.cost_usd, accounting: rec.accounting, receipt_id: rec.receipt_id, ...range, ...(meta.unknown.length ? { unknown: meta.unknown } : {}), source_url: p.price?.ref?.source_url || null, fetched_at: p.price?.ref?.fetched_at || null });
     }

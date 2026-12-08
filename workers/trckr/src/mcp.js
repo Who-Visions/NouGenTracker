@@ -288,6 +288,14 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
         return fail(String(err?.message || err));
       }
       const budget = a.session_id ? await budgets.evaluate(tenant, a.session_id) : null;
+      if (rec.retained) {
+        // An estimate replayed after reconciliation changes nothing: answer with the row it kept.
+        const r = rec.retained;
+        const t = r.tokens;
+        const text = `Already reconciled on ${r.lane} (receipt ${rec.receipt_id}); this estimate replay was ignored and the verified numbers stand.\n${r.model}: ${r.cost_usd === null ? 'unpriced' : usd(r.cost_usd)}\nTokens: ${n(t.input)} in, ${n(t.cache_read)} cache read, ${n(t.cache_write_5m + t.cache_write_1h)} cache write, ${n(t.output)} out${r.source_url ? `\nPriced from ${r.source_url}, read ${eastern(r.fetched_at)} (snapshot ${r.snapshot_id})` : ''}${budget ? `\n${budgetText(budget)}` : ''}`;
+        const { retained, ...ids } = rec;
+        return ok(text, { ...r, ...ids, retained: true, confidence: confidence(rec.accounting, r.unknown), budget });
+      }
       const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
       const acct = `${rec.accounting}${rec.accounting === 'estimated' ? `, receipt ${rec.receipt_id}` : ''}${meta.unknown.length ? `, no telemetry for ${meta.unknown.join(', ')}` : ''}`;
       return ok(`Recorded on ${a.lane} (${acct}).\n${turnText(p)}${budget ? `\n${budgetText(budget)}` : ''}`, { ...p, ...rec, unknown: meta.unknown, confidence: confidence(rec.accounting, meta.unknown), ...range, budget });

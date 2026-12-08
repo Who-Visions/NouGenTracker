@@ -91,6 +91,47 @@ test('reconciling replaces the estimate in place: verified numbers, one turn, no
   assert.equal(miss.isError, true);
 });
 
+test('a provider request id reused on another lane never overwrites a reconciled row', async () => {
+  const { tool, post, session } = await setup();
+  const est = (await tool('trckr_record_turn', { ...OPUS, lane: 'chatgpt-web', request_id: 'web-7', session_id: 's-lane', accounting: 'estimated', input_tokens: 25000 })).structuredContent;
+  await tool('trckr_record_turn', { ...OPUS, lane: 'openai-api', request_id: 'req_shared', session_id: 's-lane', input_tokens: 50000, reconciles: est.receipt_id });
+  // Same provider request id, unrelated turn, different lane: its own row, the reconciled one untouched.
+  const other = await post('/v1/turns', [{ ...OPUS, lane: 'other-lane', request_id: 'req_shared', session_id: 's-other', input_tokens: 75000 }]);
+  assert.equal(other.turns[0].accounting, 'verified');
+  const tot = await session('s-lane');
+  assert.deepEqual([tot.turns, r6(tot.billed_cost_usd), tot.reconciled_turns], [1, 0.2, 1]);
+  assert.equal(r6((await session('s-other')).billed_cost_usd), 0.3);
+  // The provider resend on its own lane still lands on the reconciled row.
+  const again = await post('/v1/turns', [{ ...OPUS, lane: 'openai-api', request_id: 'req_shared', session_id: 's-lane', input_tokens: 50000 }]);
+  assert.equal(again.turns[0].accounting, 'reconciled');
+  assert.deepEqual([(await session('s-lane')).turns, r6((await session('s-lane')).billed_cost_usd)], [1, 0.2]);
+});
+
+test('reconciling a provider turn that was already ingested folds it into the estimate row', async () => {
+  const { tool, post, session } = await setup();
+  const est = (await tool('trckr_record_turn', { ...OPUS, lane: 'chatgpt-web', request_id: 'web-8', session_id: 's-fold', accounting: 'estimated', input_tokens: 25000 })).structuredContent;
+  const ver = { ...OPUS, lane: 'openai-api', request_id: 'req_early', session_id: 's-fold', input_tokens: 50000 };
+  await post('/v1/turns', [ver]);
+  let tot = await session('s-fold');
+  assert.deepEqual([tot.turns, r6(tot.cost_usd)], [2, 0.3]); // $0.10 estimate + $0.20 provider turn, not yet linked
+  const rec = (await tool('trckr_record_turn', { ...ver, reconciles: est.receipt_id })).structuredContent;
+  assert.deepEqual([rec.accounting, rec.id], ['reconciled', est.id]);
+  tot = await session('s-fold');
+  assert.deepEqual([tot.turns, r6(tot.cost_usd), r6(tot.billed_cost_usd), tot.reconciled_turns, tot.verified_turns], [1, 0.2, 0.2, 1, 0]);
+});
+
+test('an estimate replayed after reconciliation reports the retained verified row, not the replay', async () => {
+  const { tool, post } = await setup();
+  const est = (await tool('trckr_record_turn', { ...OPUS, lane: 'chatgpt-web', request_id: 'web-9', session_id: 's-replay', accounting: 'estimated', input_tokens: 25000 })).structuredContent;
+  await tool('trckr_record_turn', { ...OPUS, lane: 'openai-api', request_id: 'req_9', session_id: 's-replay', input_tokens: 50000, reconciles: est.receipt_id });
+  const replay = { ...OPUS, lane: 'chatgpt-web', request_id: 'web-9', session_id: 's-replay', accounting: 'estimated', input_tokens: 25000 };
+  const m = (await tool('trckr_record_turn', replay)).structuredContent;
+  assert.deepEqual([m.accounting, m.retained, r6(m.cost_usd), m.tokens.input], ['reconciled', true, 0.2, 50000]);
+  assert.equal(m.cost_low_usd, undefined);
+  const w = (await post('/v1/turns', [replay])).turns[0];
+  assert.deepEqual([w.accounting, w.retained, r6(w.cost_usd), w.tokens.input, w.receipt_id], ['reconciled', true, 0.2, 50000, est.receipt_id]);
+});
+
 test('usage and budgets split billed from estimated; the cap still counts all spend', async () => {
   const { tool, post } = await setup();
   await post('/v1/budget', { session_id: 's-split', cap_usd: 1 });
