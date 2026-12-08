@@ -185,7 +185,7 @@
     const small = [
       `Source: ${h.source === 'dailies' ? 'NouGen fleet dailies' : 'your Trckr turns'}, ${h.since} to ${h.until}.`,
       `${h.days_covered} of ${h.days_expected} days covered${h.days_missing ? `, ${h.days_missing} missing` : ''}${h.days_unread ? `, ${h.days_unread} still loading` : ''}.`,
-      h.source === 'dailies' ? `Tokens ${exact} exact, the rest estimated.` : `${exact} of turns provider-reported.`,
+      h.source === 'dailies' ? `Tokens ${exact} counted exactly. The rest are Antigravity calls sized from their transcripts (characters / 4), counted in every total.` : `${exact} of turns provider-reported.`,
     ];
     return {
       window: h.window,
@@ -200,7 +200,9 @@
       ],
       machines: (h.machines || []).slice(0, 4).map((m) => ({ name: m.machine, cost: money(m.list_cost_usd), days: m.days_covered, missing: m.days_missing || 0 })),
       models: (h.models || []).slice(0, 4).map((m) => ({ name: m.model, cost: money(m.list_cost_usd) })),
-      breakdown: breakdownRows(h.breakdown, h.invocations),
+      breakdown: breakdownRows(h.breakdown, h.invocations).concat(h.source === 'dailies' && h.estimated_tokens != null
+        ? [{ label: 'Exact / Antigravity, from transcript size', tokens: `${Number(h.exact_tokens || 0).toLocaleString('en-US')} / ${Number(h.estimated_tokens).toLocaleString('en-US')}`, usd: '' }]
+        : []),
       small,
       partial: !!h.next_since,
     };
