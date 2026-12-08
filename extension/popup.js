@@ -1,0 +1,122 @@
+(() => {
+  'use strict';
+  const P = self.NouGenTrckrPricing;
+  const R = self.NouGenTrckrRollup;
+  const T = self.NouGenTrckrThemes;
+  const applyTheme = (name) => document.documentElement.setAttribute('style', T.cssVars(name));
+  applyTheme(T.DEFAULT);
+  const $ = (id) => document.getElementById(id);
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, res));
+  const pct = (r) => (r === null || r === undefined ? 'n/a' : `${(r * 100).toFixed(1)}%`);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let turns = [];
+
+  const badge = { over: 'bad', warn: 'warn', ok: 'good', local: 'muted', free: 'muted', closed: '' };
+  // Many budgets share a label, so every row also shows the end of its session id.
+  const shortId = (id) => (String(id).length > 18 ? `…${String(id).slice(-12)}` : String(id));
+  const budgetName = (b) => (b.label_derived ? esc(b.label) : b.label && b.label !== b.session_id
+    ? `${esc(b.label)}<span class="sid">${esc(shortId(b.session_id))}</span>`
+    : esc(shortId(b.session_id)));
+  const more = (n, what) => (n > 0 ? `<div class="muted">+ ${n} more ${what}${n === 1 ? '' : 's'}</div>` : '');
+
+  function drawAccount(a) {
+    $('acctErr').textContent = a && a.error ? a.error : '';
+    if (!a || !a.connected || !a.snapshot) {
+      if (a && a.connected === false) $('acctBody').innerHTML = '<button id="connect">Connect Trckr</button> <span class="muted">Sign in with Google to see your live spend, cache rate and budgets from trckr.nougenai.com.</span>';
+      const c = $('connect'); if (c) c.addEventListener('click', connect);
+      return;
+    }
+    const s = a.snapshot;
+    const daysBack = s.week.days.slice().sort((x, y) => String(y.key).localeCompare(String(x.key)));
+    const yesterday = daysBack[1] ? daysBack[1].cost_usd : null;
+    $('acctAt').textContent = `read ${new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    const bud = s.budgets.length ? '<table>' + s.budgets.map((b) => `<tr><td title="${esc(b.session_id)}">${budgetName(b)}</td><td class="${badge[b.state] || ''}">${esc(b.state)}</td><td>${P.fmtUsd(b.spent_usd)} / ${P.fmtUsd(b.cap_usd)}</td><td class="${badge[b.state] || ''}">${b.state === 'local' || b.state === 'free' ? 'no stop' : b.pct + '%'}</td></tr>`).join('') + '</table>' + more((s.budget_count || s.budgets.length) - s.budgets.length, 'budget') : '<div class="muted">No open budgets.</div>';
+    const models = s.today.models.length ? '<table>' + s.today.models.map((m) => `<tr><td>${esc(m.key)}</td><td class="gold">${P.fmtUsd(m.cost_usd)}</td><td>${m.turns} turns</td><td class="${T.cacheTone(m.cache_hit_rate)}">${pct(m.cache_hit_rate)}</td></tr>`).join('') + '</table>' + more(s.today.more_models, 'model') : '';
+    $('acctBody').innerHTML = `<div class="tiles">
+      <div class="tile"><span>Today (Eastern)</span><b class="${T.spendTone(s.today.cost_usd, yesterday) || 'gold'}">${P.fmtUsd(s.today.cost_usd || 0)}</b><span>${s.today.shadow_cost_usd ? `${P.fmtUsd(s.today.actual_cost_usd || 0)} billed, ${P.fmtUsd(s.today.shadow_cost_usd)} shadow` : `${(s.today.turns || 0).toLocaleString('en-US')} turns`}</span></div>
+      <div class="tile"><span>Cache rate today</span><b class="${T.cacheTone(s.today.cache_rate)}">${pct(s.today.cache_rate)}</b><span>saved ${P.fmtUsd(s.today.saved || 0)}</span></div>
+      <div class="tile"><span>Last 7 days</span><b class="gold">${P.fmtUsd(s.week.cost_usd || 0)}</b><span>cache ${pct(s.week.cache_rate)}</span></div>
+    </div>${models}<h2 style="margin-top:8px">Budgets${s.budgets_over ? ` <span class="bad">${s.budgets_over} over</span>` : ''}</h2>${bud}
+    <div style="margin-top:6px"><button id="refreshAcct">Refresh</button> <button id="disconnect">Disconnect</button></div>`;
+    $('refreshAcct').addEventListener('click', async () => drawAccount(await send({ type: 'account', force: true })));
+    $('disconnect').addEventListener('click', async () => drawAccount(await send({ type: 'disconnect' })));
+  }
+
+  async function connect() {
+    // The identity permission is optional: asked for only here, from this click.
+    let granted = false;
+    try { granted = await chrome.permissions.request({ permissions: ['identity'] }); } catch (e) { granted = false; }
+    if (!granted) { $('acctErr').textContent = 'Chrome did not grant sign-in permission.'; return; }
+    $('acctErr').textContent = '';
+    drawAccount(await send({ type: 'connect' }));
+  }
+
+  function cost(r) { return r.turns && r.unpriced_turns === r.turns ? 'unpriced' : P.fmtUsd(r.cost_usd); }
+
+  function drawNow() {
+    if (!turns.length) {
+      $('now').innerHTML = '<tr><td class="muted" style="white-space:normal;max-width:none">Nothing counted yet. Reload a Claude, ChatGPT or Gemini tab and send a message.</td></tr>';
+      return;
+    }
+    const cur = R.current(turns, new Date().toISOString(), tz);
+    $('now').innerHTML = '<tr><th></th><th>cost</th><th>tokens</th><th>cache</th><th>turns</th></tr>' + R.PERIODS.map((p) => {
+      const r = cur[p];
+      return `<tr><td>this ${p}</td><td class="gold">${cost(r)}</td><td>${r.tokens.toLocaleString('en-US')}</td><td class="${T.cacheTone(r.cache_rate)}">${pct(r.cache_rate)}</td><td>${r.turns}</td></tr>`;
+    }).join('');
+  }
+
+  function drawRoll() {
+    const period = $('period').value;
+    const rows = R.rollup(turns, period, tz).slice(0, 25);
+    const name = (r) => {
+      if (period !== 'turn') return r.key;
+      const [at, s] = r.key.split('|');
+      return `${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ${s.split(':')[0]}`;
+    };
+    $('roll').innerHTML = '<tr><th></th><th>cost</th><th>tokens</th><th>cache</th><th>turns</th></tr>' + (rows.length
+      ? rows.map((r, i) => `<tr><td title="${esc(r.key)}">${esc(name(r))}</td><td class="${period === 'session' || period === 'turn' ? '' : T.spendTone(r.cost_usd, rows[i + 1] ? rows[i + 1].cost_usd : null)}">${cost(r)}</td><td>${r.tokens.toLocaleString('en-US')}</td><td class="${T.cacheTone(r.cache_rate)}">${pct(r.cache_rate)}</td><td>${r.turns}</td></tr>`).join('')
+      : '<tr><td class="muted" colspan="5">No turns yet. Open Claude, ChatGPT or Gemini and chat.</td></tr>');
+  }
+
+  async function load() {
+    send({ type: 'account' }).then(drawAccount);
+    const r = await send({ type: 'ledger' });
+    turns = (r && r.turns) || [];
+    drawNow();
+    drawRoll();
+    const { settings = {}, prices } = await chrome.storage.local.get(['settings', 'prices']);
+    $('theme').innerHTML = Object.entries(T.THEMES).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('');
+    $('theme').value = T.THEMES[settings.theme] ? settings.theme : T.DEFAULT;
+    applyTheme($('theme').value);
+    $('overlay').checked = settings.overlay !== false;
+    $('ttl').value = settings.ttl_minutes || 5;
+    $('upload').checked = !!settings.upload;
+    $('key').value = settings.ingest_key || '';
+    const n = prices ? P.flatten(prices.body).length : 0;
+    $('priceInfo').textContent = prices ? `${n} models priced by Trckr, read ${new Date(prices.read_at).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric', timeZoneName: 'short' })}.` : 'Prices not loaded yet.';
+  }
+
+  async function save() {
+    const { settings = {} } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...settings, theme: $('theme').value, overlay: $('overlay').checked, ttl_minutes: Math.max(1, Math.min(120, +$('ttl').value || 5)), upload: $('upload').checked, ingest_key: $('key').value.trim() } });
+  }
+
+  function csv() {
+    const head = ['at', 'app', 'session', 'model', 'input_tokens', 'cache_read_tokens', 'cache_write_5m_tokens', 'output_tokens', 'cost_usd', 'estimated'];
+    const lines = [head.join(',')].concat(turns.slice().sort((a, b) => a.at.localeCompare(b.at)).map((t) =>
+      [t.at, t.app, t.session, t.model || t.model_label || '', t.input_tokens, t.cache_read_tokens, t.cache_write_5m_tokens, t.output_tokens, t.cost_nano == null ? '' : Number(t.cost_nano) / 1e9, t.estimated].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    a.download = `nougen-trckr-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+  }
+
+  $('period').addEventListener('change', drawRoll);
+  $('theme').addEventListener('change', () => applyTheme($('theme').value));
+  ['theme', 'overlay', 'ttl', 'upload', 'key'].forEach((id) => $(id).addEventListener('change', save));
+  $('refresh').addEventListener('click', async () => { await send({ type: 'prices', force: true }); load(); });
+  $('csv').addEventListener('click', csv);
+  $('clear').addEventListener('click', async () => { await send({ type: 'clear' }); load(); });
+  load();
+})();
