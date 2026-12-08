@@ -3,7 +3,7 @@
 // way the router does, "model:provider" (e.g. deepseek-ai/DeepSeek-V4.1-Flash:fireworks-ai). A bare
 // model id is priced only when exactly one live provider serves it: with several, which one ran is
 // unknown, so the turn stays unpriced rather than guessed.
-import { band, gateBand, normalizeModel } from './core.js';
+import { band, gateBand, isInverted, normalizeModel } from './core.js';
 
 const rate = (v) => (v === undefined || v === null || v === '' ? undefined : Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : undefined);
 
@@ -28,12 +28,13 @@ export function parseHuggingFace(text) {
         rejected.push({ model: id, reason: 'no per-token price published' });
         continue;
       }
-      const why = gateBand(rates);
+      const why = gateBand(rates, { allowInverted: true });
       if (why) {
         rejected.push({ model: id, reason: why });
         continue;
       }
-      priced.push({ provider: 'huggingface', model: id, display: `${m.id} via ${p.provider_name || p.provider}`, notes: p.is_free ? 'free' : null, aliases: [], bands: [band(rates)] });
+      priced.push({ provider: 'huggingface', model: id, display: `${m.id} via ${p.provider_name || p.provider}`, notes: p.is_free ? 'free' : null,
+        ...(isInverted(rates) ? { flags: ['inverted: output priced below input, as published'] } : {}), aliases: [], bands: [band(rates)] });
     }
     if (priced.length === 1 && live.length === 1) priced[0].aliases.push(base);
     models.push(...priced);

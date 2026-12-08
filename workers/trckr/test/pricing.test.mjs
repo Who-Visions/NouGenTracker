@@ -27,7 +27,9 @@ test('money math is exact (nano-USD, half-even)', () => {
 test('gates refuse impossible bands', () => {
   assert.equal(gateBand({ input: 3, output: 15, cache_read: 0.3 }), null);
   assert.match(gateBand({ input: 15, output: 3 }), /output/);
-  assert.match(gateBand({ input: 3, output: 15, cache_read: 3 }), /cache/);
+  assert.equal(gateBand({ input: 3, output: 15, cache_read: 3 }), null); // zero savings, not invalid
+  assert.match(gateBand({ input: 3, output: 15, cache_read: 4 }), /cache/);
+  assert.equal(gateBand({ input: 15, output: 3 }, { allowInverted: true }), null);
   assert.deepEqual(parseThreshold('prompts <= 200k tokens'), { max_prompt_tokens: 200000 });
   assert.deepEqual(parseThreshold('(<272K context length)'), { max_prompt_tokens: 271999 });
 });
