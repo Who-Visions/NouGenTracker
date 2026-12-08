@@ -33,7 +33,15 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-URL = os.environ.get("TRCKR_URL", "https://trckr.nougenai.com").rstrip("/") + "/v1/turns"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:  # built vs burned: receipts this session left (merged PRs, pushes, shards, deploys)
+    import trckr_receipts
+except Exception:  # noqa: BLE001 - an old install without the helper still posts turns
+    trckr_receipts = None
+
+BASE_URL = os.environ.get("TRCKR_URL", "https://trckr.nougenai.com").rstrip("/")
+URL = BASE_URL + "/v1/turns"
+RECEIPTS_URL = BASE_URL + "/v1/receipts"
 STATE = Path(os.environ.get("TRCKR_STATE_DIR", Path.home() / ".claude" / "trckr"))
 BATCH = int(os.environ.get("TRCKR_BATCH", "20"))
 REQUEST_TIMEOUT_S = float(os.environ.get("TRCKR_TIMEOUT_S", "30"))
@@ -103,13 +111,19 @@ def turns_from_transcript(path, session_id, lane):
 
 def new_turns(path, session_id, lane, offset):
     """Turns found after byte `offset`, plus the offset to resume from next time."""
+    turns, new_offset, _ = new_turns_and_rows(path, session_id, lane, offset)
+    return turns, new_offset
+
+
+def new_turns_and_rows(path, session_id, lane, offset):
+    """new_turns, plus the parsed rows, so receipt discovery reads the same bytes once."""
     rows, new_offset = read_new(Path(path), offset)
     by_request = {}
     for row in rows:
         turn = turn_from_row(row, session_id, lane)
         if turn:
             by_request[turn["request_id"]] = turn
-    return list(by_request.values()), new_offset
+    return list(by_request.values()), new_offset, rows
 
 
 def transcripts(main_path):
@@ -201,10 +215,12 @@ def _run(hook, key, now):
     sent = set(sent_file.read_text().split()) if sent_file.exists() else set()
     offsets = load_json(offsets_file, {})
 
-    pending, read_to = [], {}
+    pending, read_to, found = [], {}, []
     for path in transcripts(transcript):
-        turns, read_to[str(path)] = new_turns(path, session_id, lane, offsets.get(str(path), 0))
+        turns, read_to[str(path)], rows = new_turns_and_rows(path, session_id, lane, offsets.get(str(path), 0))
         pending += [t for t in turns if t["request_id"] not in sent]
+        if trckr_receipts:
+            found += trckr_receipts.discover(rows, session_id)
     # Backlog left by an earlier run (budget hit, outage, or a rejected turn): it goes first.
     queue_file = STATE / f"{session_id}.queue.json"
     queued = [t for t in load_json(queue_file, []) if t.get("request_id") not in sent]
@@ -246,9 +262,36 @@ def _run(hook, key, now):
         queue_file.write_text(json.dumps(backlog), encoding="utf-8")
     else:
         queue_file.unlink(missing_ok=True)
+    send_receipts(session_id, key, found, deadline, now)
     offsets.update(read_to)
     offsets_file.write_text(json.dumps(offsets), encoding="utf-8")
     return delivered
+
+
+def send_receipts(session_id, key, found, deadline, now):
+    """POST newly found receipts plus any left from a failed run; keep them queued on failure.
+    The server dedupes (session + kind + ref), so a resend never double counts."""
+    queue_file = STATE / f"{session_id}.receipts.json"
+    queued = load_json(queue_file, [])
+    seen, todo = set(), []
+    for r in queued + found:
+        k = (r.get("kind"), r.get("ref"))
+        if k not in seen:
+            seen.add(k)
+            todo.append(r)
+    if not todo:
+        return 0
+    try:
+        if trckr_receipts is None or now() >= deadline:
+            raise TimeoutError("no time left this run")
+        for i in range(0, len(todo), 200):
+            trckr_receipts.post_receipts(RECEIPTS_URL, key, todo[i : i + 200], REQUEST_TIMEOUT_S)
+    except Exception as e:  # noqa: BLE001 - never fail the session
+        log(f"receipts post failed ({type(e).__name__}: {e}); {len(todo)} receipt(s) queued")
+        queue_file.write_text(json.dumps(todo[-1000:]), encoding="utf-8")
+        return 0
+    queue_file.unlink(missing_ok=True)
+    return len(todo)
 
 
 def main():

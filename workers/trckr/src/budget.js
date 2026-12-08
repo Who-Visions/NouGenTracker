@@ -119,7 +119,12 @@ export function createBudgets({ store, now = () => new Date().toISOString() }) {
     const at = now();
     await store.saveBudgetState(owner, session_id, { state: 'closed', spent_nano: row.spent_nano, unpriced: row.unpriced }, at);
     await store.addBudgetEvent(owner, session_id, 'closed', row.spent_nano, row.cap_nano, at);
-    return { ...(await evaluate(owner, session_id)), state: 'closed', stop: true, warn: false };
+    const b = { ...(await evaluate(owner, session_id)), state: 'closed', stop: true, warn: false };
+    // A closed budget is a receipt (built vs burned): one per session, re-closing does not add another.
+    if (store.recordReceipts) {
+      await store.recordReceipts(owner, [{ session_id, kind: 'budget_closed', ref: `budget:${session_id}`, title: `${b.label || session_id} closed at ${usd(b.spent_nano)} of ${usd(b.cap_nano)}`, at, source: 'trckr-budget' }]);
+    }
+    return b;
   }
 
   // Cumulative usage for the whole session (e.g. a cloud session's own usage block), priced at list

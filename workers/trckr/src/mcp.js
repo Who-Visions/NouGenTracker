@@ -8,6 +8,7 @@ import { eastern } from './pages.js';
 import { sha256b64u } from './auth.js';
 import { createBudgets, budgetText } from './budget.js';
 import { accountingMeta, confidence } from './accounting.js';
+import { RECEIPT_KINDS, MAX_RECEIPTS, normalizeReceipt, builtBurned, topBuiltBurned } from './builtburned.js';
 
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER = { name: 'nougen-trckr', title: 'NouGen//Trckr', version: '1.0.0' };
@@ -76,7 +77,7 @@ export const TOOLS = [
   {
     name: 'trckr_session',
     title: 'Session ledger',
-    description: 'Per-turn ledger and totals for one session: tokens, cost, cache hit rate and savings per turn.',
+    description: 'Per-turn ledger and totals for one session: tokens, cost, cache hit rate and savings per turn, plus built vs burned (what it spent against the receipts it left).',
     inputSchema: { type: 'object', required: ['session_id'], properties: { session_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 } } },
     annotations: { title: 'Session ledger', ...READ },
   },
@@ -149,6 +150,34 @@ export const TOOLS = [
     description: 'Every open budget with spend, cap and state, over-budget first. For the coordinator.',
     inputSchema: { type: 'object', properties: { include_closed: { type: 'boolean', default: false } } },
     annotations: { title: 'All session budgets', ...READ },
+  },
+  {
+    name: 'trckr_receipt',
+    title: 'Record what a session built',
+    description: 'Record one or more receipts a session left (built vs burned): a merged PR sha, a deploy id, a shard id, a closed budget, a pushed commit. Idempotent: the same session + kind + ref counts once.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        session_id: { type: 'string', description: 'Session the receipts belong to (default for each receipt)' },
+        kind: { type: 'string', enum: RECEIPT_KINDS },
+        ref: { type: 'string', description: 'sha, deploy id, shard id or url' },
+        title: { type: 'string' },
+        at: { type: 'string', description: 'When it happened (ISO 8601). Defaults to now.' },
+        receipts: {
+          type: 'array',
+          maxItems: MAX_RECEIPTS,
+          items: { type: 'object', required: ['kind', 'ref'], properties: { session_id: { type: 'string' }, kind: { type: 'string', enum: RECEIPT_KINDS }, ref: { type: 'string' }, title: { type: 'string' }, at: { type: 'string' } } },
+        },
+      },
+    },
+    annotations: { title: 'Record what a session built', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'trckr_built_burned',
+    title: 'Built vs burned',
+    description: 'What a session burned (its spend: billed and estimated apart, shadow on its own) against what it built (receipts: PRs merged, deploys, shards, budgets closed, commits), e.g. "$10.07 burned, 8 PRs merged". With no session_id: the top sessions of the last 7 days by spend with their built counts.',
+    inputSchema: { type: 'object', properties: { session_id: { type: 'string' }, days: { type: 'integer', minimum: 1, maximum: 90, default: 7 }, limit: { type: 'integer', minimum: 1, maximum: 50, default: 10 } } },
+    annotations: { title: 'Built vs burned', ...READ },
   },
   {
     name: 'trckr_ingest_key',
@@ -296,7 +325,9 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       if (!turns.length) return ok(`No turns recorded for session ${a.session_id}.`, { session_id: a.session_id, turns: [], totals: null });
       const lines = [`Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}${estText(tot)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
       for (const t of turns.slice(0, 25)) lines.push(`  ${eastern(t.at)}  ${t.model}  ${n(t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens)} in / ${n(t.output_tokens)} out  ${t.status === 'local' ? '$0 local' : usd(t.cost_usd)}${t.accounting === 'verified' ? '' : ` ${t.accounting}`}`);
-      return ok(lines.join('\n'), { session_id: a.session_id, totals: tot, turns });
+      const bb = await builtBurned(store, tenant, a.session_id);
+      lines.splice(1, 0, `Built vs burned: ${bb.text}.`);
+      return ok(lines.join('\n'), { session_id: a.session_id, totals: tot, turns, built_burned: bb });
     },
 
     async trckr_usage(a) {
@@ -347,6 +378,32 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const results = await refreshAll(store, { only: a.provider, fetchImpl });
       const lines = results.map((x) => (x.ok ? `${x.source}: ${x.changed ? 'new snapshot' : 'unchanged'}, ${x.models} models (${x.snapshot_id})` : `${x.source}: page did not answer, prices stay as last read`));
       return ok(lines.join('\n'), { results });
+    },
+
+    async trckr_receipt(a) {
+      const list = Array.isArray(a.receipts) && a.receipts.length ? a.receipts : [a];
+      if (list.length > MAX_RECEIPTS) return fail(`at most ${MAX_RECEIPTS} receipts per call`);
+      let norm;
+      try {
+        norm = list.map((r) => normalizeReceipt(r, { session_id: a.session_id, source: 'mcp' }));
+      } catch (err) {
+        return fail(String(err?.message || err));
+      }
+      const res = await store.recordReceipts(tenant, norm);
+      const fresh = res.filter((x) => x.new).length;
+      return ok(`Recorded ${fresh} new receipt(s)${res.length > fresh ? `, ${res.length - fresh} already on file` : ''}.`, { recorded: fresh, duplicates: res.length - fresh, receipts: res });
+    },
+
+    async trckr_built_burned(a) {
+      if (a.session_id) {
+        const b = await builtBurned(store, tenant, a.session_id);
+        const lines = [`Session ${a.session_id}: ${b.text}.`];
+        for (const r of b.built.receipts.slice(0, 15)) lines.push(`  ${eastern(r.at)}  ${r.kind}  ${r.ref}${r.title ? `  ${r.title}` : ''}`);
+        return ok(lines.join('\n'), b);
+      }
+      const top = await topBuiltBurned(store, tenant, { days: a.days || 7, limit: a.limit || 10 });
+      if (!top.sessions.length) return ok(`No session spend in the last ${top.days} days.`, top);
+      return ok([`Top sessions by burn, last ${top.days} days:`, ...top.sessions.map((x) => `  ${x.label}: ${x.text}`)].join('\n'), top);
     },
 
     async trckr_ingest_key(a) {

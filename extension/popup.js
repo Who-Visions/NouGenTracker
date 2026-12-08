@@ -28,6 +28,11 @@
     : esc(shortId(b.session_id)));
   const more = (n, what) => (n > 0 ? `<div class="muted">+ ${n} more ${what}${n === 1 ? '' : 's'}</div>` : '');
 
+  // Built vs burned: the latest few sessions, one short line each.
+  const builtRow = (rows) => (rows && rows.length
+    ? '<h2 style="margin-top:8px">Built vs burned</h2><table>' + rows.map((x) => `<tr><td title="${esc(x.session_id)}">${esc(x.line)}</td></tr>`).join('') + '</table>'
+    : '');
+
   function drawAccount(a) {
     $('acctErr').textContent = a && a.error ? a.error : '';
     if (!a || !a.connected || !a.snapshot) {
@@ -45,7 +50,7 @@
       <div class="tile"><span>Today (Eastern)</span><b class="${T.spendTone(s.today.cost_usd, yesterday) || 'gold'}">${P.fmtUsd(s.today.cost_usd || 0)}</b><span>${todaySplit(s.today)}</span></div>
       <div class="tile"><span>Cache rate today</span><b class="${T.cacheTone(s.today.cache_rate)}">${pct(s.today.cache_rate)}</b><span>saved ${P.fmtUsd(s.today.saved || 0)}</span></div>
       <div class="tile"><span>Last 7 days</span><b class="gold">${P.fmtUsd(s.week.cost_usd || 0)}</b><span>cache ${pct(s.week.cache_rate)}</span></div>
-    </div>${models}<h2 style="margin-top:8px">Budgets${s.budgets_over ? ` <span class="bad">${s.budgets_over} over</span>` : ''}</h2>${bud}
+    </div>${models}${builtRow(s.built_burned)}<h2 style="margin-top:8px">Budgets${s.budgets_over ? ` <span class="bad">${s.budgets_over} over</span>` : ''}</h2>${bud}
     <div style="margin-top:6px"><button id="refreshAcct">Refresh</button> <button id="disconnect">Disconnect</button></div>`;
     $('refreshAcct').addEventListener('click', async () => drawAccount(await send({ type: 'account', force: true })));
     $('disconnect').addEventListener('click', async () => drawAccount(await send({ type: 'disconnect' })));
