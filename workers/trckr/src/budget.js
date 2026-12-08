@@ -36,7 +36,8 @@ export function derivedLabel(session_id, meta) {
 export function budgetText(b) {
   if (!b) return '';
   const head = `${b.label ? `${b.label}: ` : ''}${usd(b.spent_nano)} of ${usd(b.cap_nano)} (${b.pct}%)`;
-  const gap = b.unpriced ? ` ${b.unpriced} turn(s) unpriced, so real spend is higher.` : '';
+  const est = b.estimated_usd ? ` ${usd(Math.round(b.estimated_usd * NANO))} of it estimated (${usd(Math.round(b.estimated_low_usd * NANO))} to ${usd(Math.round(b.estimated_high_usd * NANO))}), not billed yet.` : '';
+  const gap = `${b.unpriced ? ` ${b.unpriced} turn(s) unpriced, so real spend is higher.` : ''}${est}`;
   if (b.state === 'over') return `OVER BUDGET. ${head}. Stop now: no more model calls. Stop rule: ${b.stop_rule || 'stop at cap'}.${gap}`;
   if (b.state === 'warn') return `Budget warning. ${head}, ${usd(b.remaining_nano)} left. Wrap up: finish the current step, write a handoff shard, and report.${gap}`;
   if (b.state === 'closed') return `Budget closed. ${head}.`;
@@ -71,6 +72,11 @@ export function createBudgets({ store, now = () => new Date().toISOString() }) {
       spent_usd: Number((spent / NANO).toFixed(6)),
       shadow_usd: Number(((meta?.shadow_nano || 0) / NANO).toFixed(6)),
       actual_usd: Number((Math.max(0, spent - (meta?.shadow_nano || 0)) / NANO).toFixed(6)),
+      // The cap counts all spend, estimates included; these split what is billed from what is estimated.
+      billed_usd: Number((Math.max(0, spent - (spend.estimated_nano || 0) - (meta?.shadow_nano || 0)) / NANO).toFixed(6)),
+      estimated_usd: Number(((spend.estimated_nano || 0) / NANO).toFixed(6)),
+      estimated_low_usd: Number(((spend.estimated_low_nano || 0) / NANO).toFixed(6)),
+      estimated_high_usd: Number(((spend.estimated_high_nano || 0) / NANO).toFixed(6)),
       cap_usd: cap / NANO,
       pct,
       warn_pct: row.warn_pct,

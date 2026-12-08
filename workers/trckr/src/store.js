@@ -1,6 +1,12 @@
 // D1-backed store. The same code runs in the Worker (env.DB) and locally (dev/d1shim.mjs wraps
 // node:sqlite in the D1 API), so the tests exercise the real queries.
 import { nanoToUsd, sha256Hex } from './pricing/core.js';
+import { confidence, impliedAccounting } from './accounting.js';
+
+const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+const SUM_FIELDS = ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local', 'no_tokens', 'shadow', 'shadow_nano',
+  'billed_nano', 'estimated_nano', 'estimated_low_nano', 'estimated_high_nano', 'verified_turns', 'estimated_turns', 'reconciled_turns', 'unknown_turns'];
 
 const GROUPS = {
   model: 'model',
@@ -101,15 +107,41 @@ export function createStore(db) {
       return r ? { ...r, ok: !!r.ok, attempts: JSON.parse(r.attempts_json) } : null;
     },
 
-    // Upsert one priced turn (see engine.priceTurn) under owner + lane + request_id.
+    // Upsert one priced turn (see engine.priceTurn) under owner + lane + request_id. meta carries the
+    // accounting state (see accounting.js). A verified turn that names an estimate's receipt id
+    // (meta.reconciles), or lands on an estimated row's own lane + request_id, replaces that row's
+    // numbers in place and marks it reconciled, so the turn is never counted twice.
     async recordTurn(owner, meta, p) {
       const t = p.turn;
-      const id = (await sha256Hex(`${owner}|${meta.lane}|${meta.request_id}`)).slice(0, 32);
+      const request_id = meta.request_id || `ngr_${randomHex(12)}`;
+      let accounting = meta.accounting || impliedAccounting(meta);
+      let id = (await sha256Hex(`${owner}|${meta.lane}|${request_id}`)).slice(0, 32);
+      let rowRequestId = request_id;
+      let reconciledRequestId = null;
+      if (accounting === 'verified') {
+        const target = meta.reconciles
+          ? await first("SELECT id, request_id FROM turns WHERE owner = ? AND receipt_id = ? AND accounting IN ('estimated', 'reconciled')", owner, meta.reconciles)
+          : await first("SELECT id, request_id FROM turns WHERE owner = ? AND reconciled_request_id = ? AND accounting = 'reconciled'", owner, request_id);
+        if (meta.reconciles && !target) throw new Error(`no estimated turn with receipt ${meta.reconciles}`);
+        if (target && target.id !== id) {
+          id = target.id;
+          rowRequestId = target.request_id;
+          accounting = 'reconciled';
+          reconciledRequestId = request_id;
+        }
+      }
+      const estimated = accounting === 'estimated';
+      const cost = p.cost_nano === null ? null : Number(p.cost_nano);
+      const low = estimated ? meta.cost_low_nano ?? cost : null;
+      const high = estimated ? meta.cost_high_nano ?? cost : null;
+      const unknown = meta.unknown?.length ? JSON.stringify(meta.unknown) : null;
+      const receipt = `ngr_${id.slice(0, 24)}`;
       await run(
         `INSERT INTO turns (id, owner, lane, session_id, request_id, client, provider, model, at,
            input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
-           status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at, plan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at, plan,
+           accounting, unknown_json, cost_low_nano, cost_high_nano, receipt_id, reconciled_request_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            session_id = excluded.session_id, client = excluded.client, provider = excluded.provider, model = excluded.model, at = excluded.at,
            input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, cache_read_tokens = excluded.cache_read_tokens,
@@ -117,15 +149,26 @@ export function createStore(db) {
            reasoning_tokens = excluded.reasoning_tokens, status = excluded.status, cost_nano = excluded.cost_nano,
            savings_nano = excluded.savings_nano, snapshot_id = excluded.snapshot_id, source_url = excluded.source_url,
            price_fetched_at = excluded.price_fetched_at, band_json = excluded.band_json, reason = excluded.reason,
-           received_at = excluded.received_at, plan = excluded.plan`,
-        id, owner, meta.lane, meta.session_id || null, meta.request_id, meta.client || null,
+           received_at = excluded.received_at, plan = excluded.plan,
+           accounting = CASE WHEN turns.accounting IN ('estimated', 'reconciled') AND excluded.accounting = 'verified' THEN 'reconciled' ELSE excluded.accounting END,
+           unknown_json = excluded.unknown_json,
+           cost_low_nano = CASE WHEN excluded.accounting = 'estimated' THEN excluded.cost_low_nano END,
+           cost_high_nano = CASE WHEN excluded.accounting = 'estimated' THEN excluded.cost_high_nano END,
+           receipt_id = COALESCE(turns.receipt_id, excluded.receipt_id),
+           reconciled_request_id = COALESCE(excluded.reconciled_request_id, turns.reconciled_request_id,
+             CASE WHEN turns.accounting = 'estimated' AND excluded.accounting = 'verified' THEN excluded.request_id END)
+         -- A late resend of an estimate never overwrites the verified numbers that reconciled it.
+         WHERE NOT (turns.accounting = 'reconciled' AND excluded.accounting = 'estimated')`,
+        id, owner, meta.lane, meta.session_id || null, rowRequestId, meta.client || null,
         p.price?.provider || t.provider || null, t.model, t.at,
         t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_5m_tokens, t.cache_write_1h_tokens, t.reasoning_tokens,
-        p.status, p.cost_nano === null ? null : Number(p.cost_nano), p.cache_savings_usd ? Math.round(p.cache_savings_usd * 1e9) : 0,
+        p.status, cost, p.cache_savings_usd ? Math.round(p.cache_savings_usd * 1e9) : 0,
         p.price?.ref?.snapshot_id || null, p.price?.ref?.source_url || null, p.price?.ref?.fetched_at || null,
         p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(), t.plan || null,
+        accounting, unknown, low, high, receipt, reconciledRequestId,
       );
-      return id;
+      const row = await first('SELECT accounting, receipt_id FROM turns WHERE id = ?', id);
+      return { id, request_id: rowRequestId, accounting: row?.accounting || accounting, receipt_id: row?.receipt_id || receipt };
     },
 
     // Turns saved while their model had no price. Legacy rows (no plan stored) from a session that
@@ -166,6 +209,11 @@ export function createStore(db) {
         cache_savings_usd: r.savings_nano ? r.savings_nano / 1e9 : 0,
         band: r.band_json ? JSON.parse(r.band_json) : null,
         band_json: undefined,
+        unknown: r.unknown_json ? JSON.parse(r.unknown_json) : [],
+        unknown_json: undefined,
+        cost_low_usd: r.cost_low_nano === null || r.cost_low_nano === undefined ? null : r.cost_low_nano / 1e9,
+        cost_high_usd: r.cost_high_nano === null || r.cost_high_nano === undefined ? null : r.cost_high_nano / 1e9,
+        confidence: confidence(r.accounting, r.unknown_json ? JSON.parse(r.unknown_json) : []),
       }));
     },
 
@@ -192,18 +240,35 @@ export function createStore(db) {
            SUM(CASE WHEN status = 'no_tokens' THEN 1 ELSE 0 END) AS no_tokens,
            SUM(CASE WHEN status = 'shadow' THEN 1 ELSE 0 END) AS shadow,
            SUM(CASE WHEN status = 'shadow' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS shadow_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting != 'estimated' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS billed_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS estimated_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_low_nano, cost_nano, 0) ELSE 0 END) AS estimated_low_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_high_nano, cost_nano, 0) ELSE 0 END) AS estimated_high_nano,
+           SUM(CASE WHEN accounting = 'verified' THEN 1 ELSE 0 END) AS verified_turns,
+           SUM(CASE WHEN accounting = 'estimated' THEN 1 ELSE 0 END) AS estimated_turns,
+           SUM(CASE WHEN accounting = 'reconciled' THEN 1 ELSE 0 END) AS reconciled_turns,
+           SUM(CASE WHEN unknown_json IS NOT NULL THEN 1 ELSE 0 END) AS unknown_turns,
            MIN(at) AS first_at, MAX(at) AS last_at
          FROM turns WHERE ${where.join(' AND ')} GROUP BY k`,
         ...args,
       );
+      // Which fields had no telemetry, counted per group (e.g. { reasoning: 12, cache: 3 }).
+      const unknownRows = rows.some((r) => r.unknown_turns)
+        ? await all(`SELECT ${key} AS k, j.value AS f, COUNT(*) AS n FROM turns, json_each(turns.unknown_json) j
+                      WHERE turns.unknown_json IS NOT NULL AND ${where.join(' AND ')} GROUP BY k, f`, ...args)
+        : [];
       const groups = new Map();
       for (const r of rows) {
         const k = byDay ? easternDay(`${r.k}:00:00Z`) : r.k;
-        const g = groups.get(k) || { key: k, turns: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, cost_nano: 0, savings_nano: 0, unpriced: 0, local: 0, no_tokens: 0, shadow: 0, shadow_nano: 0, first_at: r.first_at, last_at: r.last_at };
-        for (const f of ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local', 'no_tokens', 'shadow', 'shadow_nano']) g[f] += r[f] || 0;
+        const g = groups.get(k) || { key: k, ...Object.fromEntries(SUM_FIELDS.map((f) => [f, 0])), unknown_fields: {}, first_at: r.first_at, last_at: r.last_at };
+        for (const f of SUM_FIELDS) g[f] += r[f] || 0;
         if (r.first_at < g.first_at) g.first_at = r.first_at;
         if (r.last_at > g.last_at) g.last_at = r.last_at;
         groups.set(k, g);
+      }
+      for (const u of unknownRows) {
+        const g = groups.get(byDay ? easternDay(`${u.k}:00:00Z`) : u.k);
+        if (g) g.unknown_fields[u.f] = (g.unknown_fields[u.f] || 0) + u.n;
       }
       const out = [...groups.values()].map((g) => {
         const read = g.input + g.cache_read + g.cache_write;
@@ -214,6 +279,12 @@ export function createStore(db) {
           // Shadow rows (free plans) are list price, not a bill: actual is the cost without them.
           shadow_cost_usd: g.shadow_nano / 1e9,
           actual_cost_usd: (g.cost_nano - g.shadow_nano) / 1e9,
+          // actual splits into billed (verified + reconciled) and estimated (locally counted), so an
+          // estimate never reads as a bill: billed + estimated + shadow = cost_usd.
+          billed_cost_usd: g.billed_nano / 1e9,
+          estimated_cost_usd: g.estimated_nano / 1e9,
+          estimated_low_usd: g.estimated_low_nano / 1e9,
+          estimated_high_usd: g.estimated_high_nano / 1e9,
           cache_savings_usd: g.savings_nano / 1e9,
           cache_hit_rate: read ? g.cache_read / read : null,
         };
@@ -238,14 +309,31 @@ export function createStore(db) {
     async sessionSpend(owner, session_id) {
       const row = await first(
         `SELECT COALESCE(SUM(CASE WHEN r = 0 THEN cost_nano END), 0) AS turn_nano,
+                COALESCE(SUM(CASE WHEN r = 0 AND e = 1 THEN cost_nano END), 0) AS turn_est_nano,
+                COALESCE(SUM(CASE WHEN r = 0 AND e = 1 THEN COALESCE(cost_low_nano, cost_nano) END), 0) AS turn_low_nano,
+                COALESCE(SUM(CASE WHEN r = 0 AND e = 1 THEN COALESCE(cost_high_nano, cost_nano) END), 0) AS turn_high_nano,
                 COALESCE(MAX(CASE WHEN r = 1 THEN cost_nano END), 0) AS rollup_nano,
+                MAX(CASE WHEN r = 1 THEN e END) AS rollup_est,
+                COALESCE(MAX(CASE WHEN r = 1 THEN COALESCE(cost_low_nano, cost_nano) END), 0) AS rollup_low_nano,
+                COALESCE(MAX(CASE WHEN r = 1 THEN COALESCE(cost_high_nano, cost_nano) END), 0) AS rollup_high_nano,
                 COALESCE(SUM(CASE WHEN cost_nano IS NULL THEN 1 ELSE 0 END), 0) AS unpriced,
                 COUNT(*) AS turns, MAX(at) AS last_at
-           FROM (SELECT cost_nano, at, (status = 'session_rollup' OR request_id LIKE 'rollup:%') AS r
+           FROM (SELECT cost_nano, cost_low_nano, cost_high_nano, at, (status = 'session_rollup' OR request_id LIKE 'rollup:%') AS r,
+                        (accounting = 'estimated' AND status != 'shadow') AS e
                    FROM turns WHERE owner = ? AND session_id = ?)`,
         owner, session_id,
       );
-      return { spent_nano: Math.max(Number(row?.turn_nano || 0), Number(row?.rollup_nano || 0)), unpriced: Number(row?.unpriced || 0), turns: Number(row?.turns || 0), last_at: row?.last_at || null };
+      const n = (k) => Number(row?.[k] || 0);
+      // The rollup wins only when it is larger; its own accounting state then decides the split.
+      const rollup = n('rollup_nano') > n('turn_nano');
+      const spent = rollup ? n('rollup_nano') : n('turn_nano');
+      const est = rollup ? (n('rollup_est') ? spent : 0) : n('turn_est_nano');
+      const low = rollup ? (n('rollup_est') ? n('rollup_low_nano') : 0) : n('turn_low_nano');
+      const high = rollup ? (n('rollup_est') ? n('rollup_high_nano') : 0) : n('turn_high_nano');
+      return {
+        spent_nano: spent, billed_nano: spent - est, estimated_nano: est, estimated_low_nano: low, estimated_high_nano: high,
+        unpriced: n('unpriced'), turns: n('turns'), last_at: row?.last_at || null,
+      };
     },
 
     // Who spent it: the session's lanes and clients (busiest first), how many rows ran on a local

@@ -27,7 +27,7 @@ export async function repriceUnpriced(store, { limit = 200, now = () => new Date
       await store.markRepriceChecked(r.id, now().toISOString());
       continue;
     }
-    await store.recordTurn(r.owner, { lane: r.lane, request_id: r.request_id, session_id: r.session_id, client: r.client }, p);
+    await store.recordTurn(r.owner, { lane: r.lane, request_id: r.request_id, session_id: r.session_id, client: r.client, accounting: r.accounting, unknown: r.unknown_json ? JSON.parse(r.unknown_json) : [], cost_low_nano: r.cost_low_nano ?? null, cost_high_nano: r.cost_high_nano ?? null }, p);
     repriced++;
   }
   if (tried.length && store.markRepriceTried) await store.markRepriceTried(tried);

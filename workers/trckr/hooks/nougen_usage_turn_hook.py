@@ -710,6 +710,9 @@ def _record_turn_trckr(
                 "output_tokens": do,
                 "cache_read_tokens": dcr,
                 "at": now_iso,
+                # Counted from the transcript, not reported by the provider: Trckr keeps it apart from billed spend.
+                "accounting": "estimated",
+                "unknown": ["reasoning"],
             })
     elif fallback_in > 0 or fallback_out > 0:
         rows.append({
@@ -722,6 +725,8 @@ def _record_turn_trckr(
             "output_tokens": fallback_out,
             "cache_read_tokens": 0,
             "at": now_iso,
+            "accounting": "estimated",
+            "unknown": ["reasoning", "cache"],
         })
     if not rows:
         return "skip"

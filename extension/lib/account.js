@@ -91,10 +91,17 @@
       return prompt ? read / prompt : null;
     };
     // Billed dollars vs a free plan's shadow price (list rate on a $0 plan), summed from the rows.
+    // actual splits into billed (provider-reported) and estimated (counted locally), with its range.
     const split = (rows) => {
-      let actual = 0, shadow = 0;
-      for (const r of rows || []) { const sh = r.shadow_cost_usd || 0; shadow += sh; actual += r.actual_cost_usd ?? ((r.cost_usd || 0) - sh); }
-      return { actual_cost_usd: actual, shadow_cost_usd: shadow };
+      let actual = 0, shadow = 0, billed = 0, est = 0, low = 0, high = 0;
+      for (const r of rows || []) {
+        const sh = r.shadow_cost_usd || 0;
+        const act = r.actual_cost_usd ?? ((r.cost_usd || 0) - sh);
+        shadow += sh; actual += act;
+        est += r.estimated_cost_usd || 0; low += r.estimated_low_usd || 0; high += r.estimated_high_usd || 0;
+        billed += r.billed_cost_usd ?? (act - (r.estimated_cost_usd || 0));
+      }
+      return { actual_cost_usd: actual, shadow_cost_usd: shadow, billed_cost_usd: billed, estimated_cost_usd: est, estimated_low_usd: low, estimated_high_usd: high };
     };
     const all = budgets.budgets || [];
     return {

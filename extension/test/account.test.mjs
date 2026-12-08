@@ -59,6 +59,15 @@ test('Connect Trckr signs in with PKCE and reads live spend, cache rate and budg
   assert.equal(s.budgets[0].session_id, 'blade-1');
   assert.equal(s.budgets[0].label, 'Blade build');
   assert.ok(s.week.cost_usd >= s.today.cost_usd);
+  assert.equal(Math.round(s.today.billed_cost_usd * 1e6), 47600);
+  assert.equal(s.today.estimated_cost_usd, 0);
+
+  // A locally counted turn (a chat app that cannot see its own usage) shows apart from the bill.
+  await A.callTool(BASE, tok.access_token, 'trckr_record_turn', { model: 'claude-opus-5-5', provider: 'anthropic', lane: 'chatgpt-web', accounting: 'estimated', session_id: 'web-1', at: now.toISOString(), input_tokens: 25000, cost_low_usd: 0.05, cost_high_usd: 0.2 }, f);
+  const s2 = await A.snapshot(BASE, tok.access_token, f, now);
+  assert.equal(Math.round(s2.today.billed_cost_usd * 1e6), 47600);
+  assert.equal(Math.round(s2.today.estimated_cost_usd * 1e6), 100000);
+  assert.deepEqual([Math.round(s2.today.estimated_low_usd * 1e6), Math.round(s2.today.estimated_high_usd * 1e6)], [50000, 200000]);
 
   const again = await A.refresh(BASE, tok.refresh_token, f);
   assert.ok(again.access_token);

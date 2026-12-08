@@ -59,11 +59,13 @@ async function addTurns(turns) {
   if (settings.upload && settings.ingest_key && settings.ingest_key.startsWith('trk_')) upload(turns, settings).catch(() => {});
 }
 
-// Opt-in: send turns to the owner's Trckr ledger. Client "trckr-ext-est" keeps these estimated
-// rows apart from metered ones. Needs a key minted with trckr_ingest_key.
+// Opt-in: send turns to the owner's Trckr ledger as accounting "estimated" (tokens are counted from
+// the page text; the app reports no usage and hides any reasoning), so they never read as billed.
+// Client "trckr-ext-est" stays for older Workers. Needs a key minted with trckr_ingest_key.
 async function upload(turns, settings) {
   const rows = turns.filter((t) => t.model).map((t) => ({
     request_id: `ext:${t.key}`, lane: settings.lane || 'chrome-ext', session_id: t.session, client: 'trckr-ext-est',
+    accounting: 'estimated', unknown: ['reasoning'],
     provider: t.provider, model: t.model, at: t.at, input_tokens: t.input_tokens, output_tokens: t.output_tokens,
     cache_read_tokens: t.cache_read_tokens, cache_write_5m_tokens: t.cache_write_5m_tokens, plan: settings.plan || null,
   }));

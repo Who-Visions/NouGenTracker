@@ -7,6 +7,7 @@ import { priceTurn, resolvePrice } from './engine.js';
 import { eastern } from './pages.js';
 import { sha256b64u } from './auth.js';
 import { createBudgets, budgetText } from './budget.js';
+import { accountingMeta, confidence } from './accounting.js';
 
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER = { name: 'nougen-trckr', title: 'NouGen//Trckr', version: '1.0.0' };
@@ -53,11 +54,22 @@ export const TOOLS = [
   {
     name: 'trckr_record_turn',
     title: 'Record a turn',
-    description: 'Save one turn to the ledger and return its cost. Idempotent: the same lane + request_id updates in place. Use for sessions that report usage per turn.',
+    description: 'Save one turn to the ledger and return its cost. Idempotent: the same lane + request_id updates in place. Use for sessions that report usage per turn. accounting says how far the numbers can be trusted: verified (provider-reported usage, the default when a request_id is sent), estimated (tokens counted locally, e.g. a chat app that cannot see its own usage; may omit request_id and carry a cost range and the fields with no telemetry). An estimate returns a receipt_id; send the provider-reported usage later as a verified turn with reconciles=<receipt_id> to replace it in place (never counted twice).',
     inputSchema: {
       type: 'object',
-      required: ['model', 'lane', 'request_id'],
-      properties: { ...TURN_PROPS, lane: { type: 'string', description: 'Lane or machine + agent, e.g. phoebus-opus, blade-ollama' }, request_id: { type: 'string', description: 'The provider request or message id for this turn' }, session_id: { type: 'string' }, client: { type: 'string', description: 'claude-code, codex, gemini-cli, cursor, ollama...' } },
+      required: ['model', 'lane'],
+      properties: {
+        ...TURN_PROPS,
+        lane: { type: 'string', description: 'Lane or machine + agent, e.g. phoebus-opus, blade-ollama' },
+        request_id: { type: 'string', description: 'The provider request or message id for this turn. Required unless accounting is estimated.' },
+        session_id: { type: 'string' },
+        client: { type: 'string', description: 'claude-code, codex, gemini-cli, cursor, ollama...' },
+        accounting: { type: 'string', enum: ['verified', 'estimated', 'reconciled'], description: 'verified: provider-reported usage. estimated: counted locally. reconciled is set by the server when verified usage replaces an estimate.' },
+        unknown: { type: 'array', items: { type: 'string' }, description: 'Fields with no telemetry for this turn, e.g. ["reasoning", "cache"]. Lowers confidence, never drops the turn.' },
+        cost_low_usd: { type: 'number', minimum: 0, description: 'Estimated turns: low end of the cost range' },
+        cost_high_usd: { type: 'number', minimum: 0, description: 'Estimated turns: high end of the cost range' },
+        reconciles: { type: 'string', description: 'Verified turns: the receipt_id of the estimate this usage replaces' },
+      },
     },
     annotations: { title: 'Record a turn', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
@@ -148,6 +160,8 @@ export const TOOLS = [
 ];
 
 const ok = (text, structured) => ({ content: [{ type: 'text', text }], structuredContent: structured });
+// " ($X billed, $Y estimated ($lo to $hi))" when part of a total is an estimate; nothing otherwise.
+const estText = (x) => (x.estimated_cost_usd ? ` (${fmtUsd(x.billed_cost_usd)} billed, ${fmtUsd(x.estimated_cost_usd)} estimated, ${fmtUsd(x.estimated_low_usd)} to ${fmtUsd(x.estimated_high_usd)})` : '');
 const fail = (text) => ({ content: [{ type: 'text', text }], isError: true });
 const usd = (v) => (v === null || v === undefined ? 'unpriced' : fmtUsd(v));
 const n = (v) => Number(v || 0).toLocaleString('en-US');
@@ -231,10 +245,23 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
     },
 
     async trckr_record_turn(a) {
+      let meta;
+      try {
+        meta = accountingMeta(a, { lane: a.lane, request_id: a.request_id || null, session_id: a.session_id, client: a.client });
+      } catch (err) {
+        return fail(String(err?.message || err));
+      }
       const p = await priceTurn(store, a);
-      const id = await store.recordTurn(tenant, { lane: a.lane, request_id: a.request_id, session_id: a.session_id, client: a.client }, p);
+      let rec;
+      try {
+        rec = await store.recordTurn(tenant, meta, p);
+      } catch (err) {
+        return fail(String(err?.message || err));
+      }
       const budget = a.session_id ? await budgets.evaluate(tenant, a.session_id) : null;
-      return ok(`Recorded on ${a.lane}.\n${turnText(p)}${budget ? `\n${budgetText(budget)}` : ''}`, { id, ...p, budget });
+      const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
+      const acct = `${rec.accounting}${rec.accounting === 'estimated' ? `, receipt ${rec.receipt_id}` : ''}${meta.unknown.length ? `, no telemetry for ${meta.unknown.join(', ')}` : ''}`;
+      return ok(`Recorded on ${a.lane} (${acct}).\n${turnText(p)}${budget ? `\n${budgetText(budget)}` : ''}`, { ...p, ...rec, unknown: meta.unknown, confidence: confidence(rec.accounting, meta.unknown), ...range, budget });
     },
 
     async trckr_budget_set(a) {
@@ -267,8 +294,8 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const turns = await store.listTurns(tenant, { session_id: a.session_id, limit: a.limit || 50 });
       const [tot] = await store.usage(tenant, { group_by: 'session', session_id: a.session_id });
       if (!turns.length) return ok(`No turns recorded for session ${a.session_id}.`, { session_id: a.session_id, turns: [], totals: null });
-      const lines = [`Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
-      for (const t of turns.slice(0, 25)) lines.push(`  ${eastern(t.at)}  ${t.model}  ${n(t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens)} in / ${n(t.output_tokens)} out  ${t.status === 'local' ? '$0 local' : usd(t.cost_usd)}`);
+      const lines = [`Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}${estText(tot)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
+      for (const t of turns.slice(0, 25)) lines.push(`  ${eastern(t.at)}  ${t.model}  ${n(t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens)} in / ${n(t.output_tokens)} out  ${t.status === 'local' ? '$0 local' : usd(t.cost_usd)}${t.accounting === 'verified' ? '' : ` ${t.accounting}`}`);
       return ok(lines.join('\n'), { session_id: a.session_id, totals: tot, turns });
     },
 
@@ -276,9 +303,13 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const group_by = a.group_by || 'model';
       const since = sinceFrom(a, 7);
       const rows = await store.usage(tenant, { group_by, since, until: a.until, lane: a.lane, session_id: a.session_id });
-      const total = rows.reduce((s, x) => ({ turns: s.turns + x.turns, cost_usd: s.cost_usd + x.cost_usd, actual_cost_usd: s.actual_cost_usd + (x.actual_cost_usd ?? x.cost_usd), shadow_cost_usd: s.shadow_cost_usd + (x.shadow_cost_usd || 0), tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd }), { turns: 0, cost_usd: 0, actual_cost_usd: 0, shadow_cost_usd: 0, tokens: 0, saved: 0 });
-      const lines = [`${total.turns} turns, ${usd(Math.round(total.cost_usd * 1e9) / 1e9)}, ${n(total.tokens)} tokens since ${since ? eastern(since) : 'the start'}. Cache saved ${usd(total.saved)}.`];
-      for (const x of rows.slice(0, 40)) lines.push(`  ${x.key}: ${usd(x.cost_usd)}, ${x.turns} turns, ${n(x.total_tokens)} tokens, hit ${x.cache_hit_rate === null ? 'n/a' : `${(x.cache_hit_rate * 100).toFixed(1)}%`}${x.unpriced ? `, ${x.unpriced} unpriced` : ''}${x.local ? `, ${x.local} local` : ''}`);
+      const SUMS = ['cost_usd', 'actual_cost_usd', 'shadow_cost_usd', 'billed_cost_usd', 'estimated_cost_usd', 'estimated_low_usd', 'estimated_high_usd', 'estimated_turns', 'reconciled_turns', 'unknown_turns'];
+      const total = rows.reduce((s, x) => {
+        for (const f of SUMS) s[f] += x[f] ?? (f === 'actual_cost_usd' ? x.cost_usd : 0);
+        return { ...s, turns: s.turns + x.turns, tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd };
+      }, { turns: 0, tokens: 0, saved: 0, ...Object.fromEntries(SUMS.map((f) => [f, 0])) });
+      const lines = [`${total.turns} turns, ${usd(Math.round(total.cost_usd * 1e9) / 1e9)}${estText(total)}, ${n(total.tokens)} tokens since ${since ? eastern(since) : 'the start'}. Cache saved ${usd(total.saved)}.`];
+      for (const x of rows.slice(0, 40)) lines.push(`  ${x.key}: ${usd(x.cost_usd)}${estText(x)}, ${x.turns} turns, ${n(x.total_tokens)} tokens, hit ${x.cache_hit_rate === null ? 'n/a' : `${(x.cache_hit_rate * 100).toFixed(1)}%`}${x.unpriced ? `, ${x.unpriced} unpriced` : ''}${x.local ? `, ${x.local} local` : ''}`);
       return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, totals: total, rows });
     },
 
