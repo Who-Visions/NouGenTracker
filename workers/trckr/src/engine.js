@@ -38,6 +38,9 @@ export function normalizeTurn(t) {
     plan: t.plan ? String(t.plan).toLowerCase().trim().slice(0, 40) : null,
     // Session totals summed over many requests: tiers are per request, so price at the base tier.
     rollup: t.rollup === true,
+    // Which page read to price from, when it is not the read at the turn (re-pricing a turn whose
+    // read did not list the model). Price bands are still chosen by the turn's own date.
+    snapshot_at: t.snapshot_at ? isoAt(t.snapshot_at) : null,
   };
 }
 
@@ -84,7 +87,7 @@ export async function resolvePrice(store, turn) {
   }
   const order = t.provider && FIRST_PARTY.includes(t.provider) ? [t.provider] : FIRST_PARTY;
   for (const source of order) {
-    let snap = await store.snapshotAt(source, t.at);
+    let snap = await store.snapshotAt(source, t.snapshot_at || t.at);
     let basis = 'read at or before the turn';
     if (!snap) {
       snap = await store.earliestSnapshot(source);

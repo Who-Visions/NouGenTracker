@@ -79,3 +79,17 @@ test('turns that can never be priced do not starve the ones behind them', async 
   assert.deepEqual(await repriceUnpriced(store, { limit: 3 }), { checked: 3, repriced: 1 });
   assert.equal(await status(store, 'l', 'good'), 'priced');
 });
+
+test('a later read prices the turn at the band for its own date, not the date of the read', async () => {
+  const store = freshStore();
+  const GEM = Object.keys(FIXTURE_PAGES).find((u) => FIXTURE_PAGES[u].startsWith('gemini'));
+  const without = () => fixture(FIXTURE_PAGES[GEM]).replaceAll('gemini-4-carbon', 'gemini-4-absent').replaceAll('Gemini 4 Carbon', 'Gemini 4 Absent');
+  await refreshAll(store, { fetchImpl: fixtureFetch({ ...FIXTURE_PAGES, [GEM]: without }), now: clock('2026-11-30T00:00:00Z') });
+  const t = { provider: 'google', model: 'gemini-4-carbon', at: '2026-11-30T12:00:00Z', input_tokens: 1_000_000, output_tokens: 0 };
+  await record(store, 'g', 'r1', t);
+  assert.equal(await status(store, 'g', 'r1'), 'unpriced');
+  await refreshAll(store, { fetchImpl: fixtureFetch(), now: clock('2026-12-02T00:00:00Z') });
+  assert.equal((await repriceUnpriced(store, { now: () => new Date('2026-12-02T01:00:00Z') })).repriced, 1);
+  const row = (await store.listTurns('o', { lane: 'g' })).find((r) => r.request_id === 'r1');
+  assert.equal(row.cost_usd, 2, 'the Nov 30 band, published at $2, not the Dec 1 rate');
+});

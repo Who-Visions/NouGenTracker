@@ -15,10 +15,10 @@ export async function repriceUnpriced(store, { limit = 200, now = () => new Date
     let p = await priceTurn(store, turn);
     if (unpriced(p)) {
       // The page read at the turn's time may simply not have listed the model yet: a later read
-      // that does is the best published rate there is. The turn keeps its own time.
-      const later = await priceTurn(store, { ...turn, at: now().toISOString() });
+      // that does is the best published rate there is. The turn keeps its own date for the price band.
+      const later = await priceTurn(store, { ...turn, snapshot_at: now().toISOString() });
       if (!unpriced(later)) {
-        p = { ...later, turn: { ...later.turn, at: p.turn.at }, reason: 'priced from a page read after the turn: the read at the turn did not list this model' };
+        p = { ...later, reason: 'priced from a page read after the turn: the read at the turn did not list this model' };
       }
     }
     if (unpriced(p) || p.status === r.status) {
