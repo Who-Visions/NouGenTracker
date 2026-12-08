@@ -68,6 +68,15 @@ export function createStore(db) {
     async earliestSnapshot(source) {
       return snapRow(await first('SELECT * FROM snapshots WHERE source = ? ORDER BY fetched_at ASC LIMIT 1', source));
     },
+    // Newest read of this page, at or before `at`, that still listed one of these model ids. A model
+    // the provider has since dropped from its page keeps its last published rate.
+    async lastSnapshotListing(source, ids, at) {
+      if (!ids.length) return null;
+      const match = ids.map(() => 'instr(models_json, ?) > 0').join(' OR ');
+      return snapRow(await first(
+        `SELECT * FROM snapshots WHERE source = ? AND fetched_at <= ? AND (${match}) ORDER BY fetched_at DESC LIMIT 1`,
+        source, at, ...ids.map((id) => `"model":${JSON.stringify(id)}`)));
+    },
     async touchSnapshot(snapshot_id, at) {
       await run('UPDATE snapshots SET last_seen_at = ? WHERE snapshot_id = ?', at, snapshot_id);
     },
@@ -131,11 +140,16 @@ export function createStore(db) {
         `SELECT t.* FROM turns t
           WHERE t.status IN ('unpriced', 'quarantined')
             AND (t.plan IS NOT NULL OR NOT EXISTS (
-                  SELECT 1 FROM turns s WHERE s.owner = t.owner AND s.lane = t.lane
-                     AND COALESCE(s.session_id, '') = COALESCE(t.session_id, '') AND s.status = 'shadow'))
-          ORDER BY COALESCE(t.reprice_checked_at, '') , t.at LIMIT ?`,
+                  SELECT 1 FROM turns s WHERE s.status = 'shadow' AND s.owner = t.owner AND s.lane = t.lane
+                     -- IS (not COALESCE '') keeps the index; NULL and '' no longer match. Prod had 0 '' rows 2026-12-07.
+                     AND s.session_id IS t.session_id))
+          ORDER BY t.reprice_tried_at IS NOT NULL, t.reprice_tried_at, COALESCE(t.reprice_checked_at, ''), t.at LIMIT ?`,
         limit,
       );
+    },
+    // Stamp the turns the re-pricer looked at but could not price, so the next pass starts with others.
+    async markRepriceTried(ids, at = new Date().toISOString()) {
+      for (const id of ids) await run('UPDATE turns SET reprice_tried_at = ? WHERE id = ?', at, id);
     },
 
     async listTurns(owner, { session_id, lane, since, until, limit = 50 } = {}) {
@@ -232,6 +246,27 @@ export function createStore(db) {
         owner, session_id,
       );
       return { spent_nano: Math.max(Number(row?.turn_nano || 0), Number(row?.rollup_nano || 0)), unpriced: Number(row?.unpriced || 0), turns: Number(row?.turns || 0), last_at: row?.last_at || null };
+    },
+
+    // Who spent it: the session's lanes and clients (busiest first), how many rows ran on a local
+    // runtime ($0) and how much was shadow (a free plan's list price, not a bill). Budgets use it to
+    // name a session that has no real label and to tell local plan boxes from cloud spend.
+    async sessionMeta(owner, session_id) {
+      const rows = await all(
+        `SELECT lane, client, COUNT(*) AS n,
+                COALESCE(SUM(CASE WHEN status = 'local' THEN 1 ELSE 0 END), 0) AS local_n,
+                COALESCE(SUM(CASE WHEN status = 'shadow' THEN 1 ELSE 0 END), 0) AS shadow_n,
+                COALESCE(SUM(CASE WHEN status = 'shadow' THEN cost_nano ELSE 0 END), 0) AS shadow_nano
+           FROM turns WHERE owner = ? AND session_id = ? GROUP BY lane, client ORDER BY n DESC, lane`,
+        owner, session_id,
+      );
+      const sum = (k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+      return {
+        lane: rows[0]?.lane || null,
+        client: rows[0]?.client || null,
+        lanes: [...new Set(rows.map((r) => r.lane))],
+        turns: sum('n'), local_turns: sum('local_n'), shadow_turns: sum('shadow_n'), shadow_nano: sum('shadow_nano'),
+      };
     },
 
     async getBudget(owner, session_id) {
