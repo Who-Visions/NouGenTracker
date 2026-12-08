@@ -68,6 +68,15 @@ export function createStore(db) {
     async earliestSnapshot(source) {
       return snapRow(await first('SELECT * FROM snapshots WHERE source = ? ORDER BY fetched_at ASC LIMIT 1', source));
     },
+    // Newest read of this page, at or before `at`, that still listed one of these model ids. A model
+    // the provider has since dropped from its page keeps its last published rate.
+    async lastSnapshotListing(source, ids, at) {
+      if (!ids.length) return null;
+      const match = ids.map(() => 'instr(models_json, ?) > 0').join(' OR ');
+      return snapRow(await first(
+        `SELECT * FROM snapshots WHERE source = ? AND fetched_at <= ? AND (${match}) ORDER BY fetched_at DESC LIMIT 1`,
+        source, at, ...ids.map((id) => `"model":${JSON.stringify(id)}`)));
+    },
     async touchSnapshot(snapshot_id, at) {
       await run('UPDATE snapshots SET last_seen_at = ? WHERE snapshot_id = ?', at, snapshot_id);
     },

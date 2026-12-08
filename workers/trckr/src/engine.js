@@ -95,11 +95,19 @@ export async function resolvePrice(store, turn) {
     if (!model) {
       // The page read at the turn's time predates this model; the first read that lists it is the honest rate.
       const later = await store.latestSnapshot(source);
-      const m = later && later.snapshot_id !== snap.snapshot_id ? findModel(later, t.model) : null;
-      if (!m) continue;
-      snap = later;
+      let m = later && later.snapshot_id !== snap.snapshot_id ? findModel(later, t.model) : null;
+      if (m) {
+        snap = later;
+        basis = 'model not on the page read at the turn; later read used';
+      } else {
+        // Dropped from the page before the turn: bill at the last rate the provider published.
+        const prior = store.lastSnapshotListing ? await store.lastSnapshotListing(source, modelCandidates(t.model), t.at) : null;
+        m = prior ? findModel(prior, t.model) : null;
+        if (!m) continue;
+        snap = prior;
+        basis = `model no longer on the page; last published rate (read ${prior.fetched_at.slice(0, 10)}) used`;
+      }
       model = m;
-      basis = 'model not on the page read at the turn; later read used';
     }
     const b = pickBand(model, t);
     if (!b) return { found: false, reason: `${model.display} has no published band for a ${promptSize(t)}-token prompt on ${t.at.slice(0, 10)}`, source };
