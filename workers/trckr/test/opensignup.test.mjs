@@ -168,3 +168,28 @@ test('/start renders without sign-in, money first, with the MCP URL and no em-da
   assert.match(page, /Load unpacked/);
   assert.ok(!/[–—]/.test(page), 'no en or em dashes');
 });
+
+test('the hook-key cap holds under concurrent calls, and is skipped for the fleet', async () => {
+  const { createStore } = await import('../src/store.js');
+  const store = createStore(createD1());
+  const results = await Promise.all(Array.from({ length: 20 }, (_, i) => store.createIngestKey('u_x', `k${i}`, `h${i}`, MAX_TENANT_KEYS)));
+  assert.equal(results.filter(Boolean).length, MAX_TENANT_KEYS);
+  assert.equal((await store.listIngestKeys('u_x')).length, MAX_TENANT_KEYS);
+  for (let i = 0; i < 12; i++) assert.equal(await store.createIngestKey('nougen', `f${i}`, `fh${i}`), true);
+});
+
+test('only fleet budgets reach the alert hook, even after open sign-up is switched off', async () => {
+  const { createStore } = await import('../src/store.js');
+  const { createBudgets } = await import('../src/budget.js');
+  const store = createStore(createD1());
+  const budgets = createBudgets({ store });
+  for (const owner of ['nougen', 'u_outside']) {
+    await budgets.set(owner, { session_id: `${owner}-s`, cap_usd: 0.000001, label: `${owner} private` });
+    await store.addBudgetEvent(owner, `${owner}-s`, 'over', 10, 1, new Date().toISOString());
+  }
+  const sent = [];
+  await budgets.watch({ alertOwner: 'nougen', alertUrl: 'https://alerts.example/x', alertToken: 't', fetchImpl: async (_u, init) => { sent.push(JSON.parse(init.body)); return new Response('{}'); } });
+  const ids = sent.flatMap((b) => b.alerts.map((a) => a.session_id));
+  assert.ok(ids.includes('nougen-s'));
+  assert.ok(!ids.includes('u_outside-s'));
+});

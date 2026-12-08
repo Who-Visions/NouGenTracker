@@ -275,8 +275,9 @@ export function makeApp(env, deps = {}) {
 
   // Two crons: prices every 30 minutes, the model-free budget watcher every 5. No cron given (tests) runs both.
   async function scheduled(cron) {
-    // With open sign-up on, only the fleet's own budgets page the fleet's alert hook.
-    const watch = () => budgets.watch({ alertOwner: openSignup ? tenant : null, alertUrl: env.TRCKR_ALERT_URL, alertToken: env.TRCKR_ALERT_TOKEN, fetchImpl: deps.alertFetch || deps.fetchImpl || ((...a) => globalThis.fetch(...a)) });
+    // Only the fleet's own budgets page the fleet's alert hook, whether or not sign-up is open now:
+    // outside accounts made while it was on keep their rows after it is switched off.
+    const watch = () => budgets.watch({ alertOwner: tenant, alertUrl: env.TRCKR_ALERT_URL, alertToken: env.TRCKR_ALERT_TOKEN, fetchImpl: deps.alertFetch || deps.fetchImpl || ((...a) => globalThis.fetch(...a)) });
     if (cron === '*/5 * * * *') {
       await repriceUnpriced(store);
       return watch();
