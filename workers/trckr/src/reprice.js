@@ -8,6 +8,7 @@ const unpriced = (p) => p.status === 'unpriced' || p.status === 'quarantined';
 export async function repriceUnpriced(store, { limit = 200, now = () => new Date() } = {}) {
   const rows = await store.listRepriceable(limit);
   let repriced = 0;
+  const tried = [];
   for (const r of rows) {
     // A budget rollup (request_id "rollup:<session>") is cumulative usage: it prices at the base
     // tier, exactly as budget.js prices it, never as one giant prompt.
@@ -22,11 +23,13 @@ export async function repriceUnpriced(store, { limit = 200, now = () => new Date
       }
     }
     if (unpriced(p) || p.status === r.status) {
+      tried.push(r.id);
       await store.markRepriceChecked(r.id, now().toISOString());
       continue;
     }
     await store.recordTurn(r.owner, { lane: r.lane, request_id: r.request_id, session_id: r.session_id, client: r.client }, p);
     repriced++;
   }
+  if (tried.length && store.markRepriceTried) await store.markRepriceTried(tried);
   return { checked: rows.length, repriced };
 }
