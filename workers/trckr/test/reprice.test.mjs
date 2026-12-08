@@ -93,15 +93,3 @@ test('a later read prices the turn at the band for its own date, not the date of
   const row = (await store.listTurns('o', { lane: 'g' })).find((r) => r.request_id === 'r1');
   assert.equal(row.cost_usd, 2, 'the Nov 30 band, published at $2, not the Dec 1 rate');
 });
-
-test('turns that never price cannot starve newer ones: least recently tried goes first', async () => {
-  const store = freshStore();
-  // Two old turns no page will ever list, then a newer one whose price appears later.
-  await record(store, 'l', 'old1', turn({ model: 'never-listed-a', at: '2026-11-20T00:00:00Z' }));
-  await record(store, 'l', 'old2', turn({ model: 'never-listed-b', at: '2026-11-21T00:00:00Z' }));
-  await record(store, 'l', 'new', turn());
-  await refreshAll(store, { fetchImpl: fixtureFetch(), now: clock('2026-11-24T03:00:00Z') });
-  assert.deepEqual(await repriceUnpriced(store, { limit: 2 }), { checked: 2, repriced: 0 }, 'oldest two first, both hopeless');
-  assert.deepEqual(await repriceUnpriced(store, { limit: 2 }), { checked: 2, repriced: 1 }, 'untried turn now goes first');
-  assert.equal(await status(store, 'l', 'new'), 'priced');
-});

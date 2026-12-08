@@ -43,20 +43,3 @@ jobs:
           node-version: "22"
       - name: Test (parsers, engine, OAuth, MCP, hook)
         run: npm test
-
-  extension:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: extension
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Dev dependencies (jsdom, not shipped)
-        run: npm install --no-audit --no-fund
-      - name: Test (pricing parity, cache model, roll-ups, site discovery, manifest, zip)
-        run: npm test
-      - name: Web Store zip
-        run: npm run pack

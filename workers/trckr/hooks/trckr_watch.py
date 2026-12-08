@@ -29,10 +29,6 @@ URL = os.environ.get("TRCKR_URL", "https://trckr.nougenai.com").rstrip("/")
 KEY = os.environ.get("TRCKR_INGEST_KEY")
 # Same lane as the Stop hook, so a request both upload is one row (Trckr dedupes on lane + request id).
 LANE = os.environ.get("TRCKR_LANE") or f"{socket.gethostname().split('.')[0].lower()}-claude-code"
-# Caps on cloud only (Dave, Dec 2): a Claude Code / Codex box on his plan logs list price as power
-# numbers with no stop. TRCKR_SCOPE=cloud turns the stop back on for a lane that bills real dollars.
-SCOPE = (os.environ.get("TRCKR_SCOPE") or ("local" if re.search(r"-(claude-code|codex)$", LANE) else "cloud")).lower()
-PLACEHOLDER = re.compile(r"^(default([-_ ]?session)?|session|untitled)$", re.I)
 SCAN_DAYS = float(os.environ.get("TRCKR_SCAN_DAYS", "3"))
 PRICE_TTL = 6 * 3600
 FIELDS = (("input_tokens", "input"), ("output_tokens", "output"), ("cache_read_tokens", "cache_read"),
@@ -164,12 +160,6 @@ def post(path, body):
         return json.loads(r.read())
 
 
-def label_for(sid, cap):
-    """A real name for the budget: the cap's own label, else lane + short session id."""
-    label = (cap.get("label") or "").strip()
-    return label if label and not PLACEHOLDER.match(label) else f"{LANE} {sid[:8]}"
-
-
 def push(sid, cap, reqs, sent):
     """Send requests the cloud hasn't seen through /v1/turns (priced there per request, same as the
     Stop hook, idempotent by request id) and keep the cloud cap in step. Returns the cloud budget."""
@@ -177,7 +167,7 @@ def push(sid, cap, reqs, sent):
         return None
     try:
         post("/v1/budget", {"session_id": sid, "cap_usd": cap["cap_usd"], "warn_pct": cap.get("warn_pct", 80),
-                            "label": label_for(sid, cap), "stop_rule": cap.get("stop_rule")})
+                            "label": cap.get("label"), "stop_rule": cap.get("stop_rule")})
         new = [dict(t, request_id=rid, session_id=sid, lane=LANE, client="claude-code", provider="anthropic")
                for rid, t in reqs.items() if rid not in sent]
         last = None
@@ -216,10 +206,8 @@ def run():
         warn_pct = int(cap.get("warn_pct", 80))
         pct = int(spent * 100 // cap_usd) if cap_usd > 0 else 100
         state = "over" if spent >= cap_usd else "warn" if pct >= warn_pct else "ok"
-        if SCOPE != "cloud" and state in ("warn", "over"):
-            state = SCOPE
         prev = ledger["sessions"].get(sid, {}).get("state")
-        entry = {"label": label_for(sid, cap), "scope": SCOPE, "spent_usd": round(spent, 6), "cap_usd": cap_usd, "pct": pct, "state": state,
+        entry = {"label": cap.get("label"), "spent_usd": round(spent, 6), "cap_usd": cap_usd, "pct": pct, "state": state,
                  "unpriced": unpriced, "requests": len(reqs), "stop_rule": cap.get("stop_rule"),
                  "checked": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         ledger["sessions"][sid] = entry
@@ -230,7 +218,7 @@ def run():
             elif f.exists():
                 f.unlink()
         if state == "over" and prev != "over":
-            text = f"{label_for(sid, cap)} hit its ${cap_usd:.2f} cap at ${spent:.2f} and was told to stop."
+            text = f"{cap.get('label') or sid} hit its ${cap_usd:.2f} cap at ${spent:.2f} and was told to stop."
             print(text)
             if os.environ.get("TRCKR_ALERT_CMD"):
                 subprocess.run([os.environ["TRCKR_ALERT_CMD"], text], timeout=30, check=False)
