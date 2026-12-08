@@ -114,6 +114,8 @@ export async function resolvePrice(store, turn) {
       model = m;
     }
     const b = pickBand(model, t);
+    if (!b && model.unit_prices?.length && !model.bands.length)
+      return { found: false, reason: `${model.display} is priced per ${[...new Set(model.unit_prices.map((u) => u.unit))].join(', ')} on its page, not per token`, source, unit_prices: model.unit_prices };
     if (!b) return { found: false, reason: `${model.display} has no published band for a ${promptSize(t)}-token prompt on ${t.at.slice(0, 10)}`, source };
     return {
       found: true,
