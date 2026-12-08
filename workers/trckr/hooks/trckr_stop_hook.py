@@ -214,13 +214,17 @@ def _run(hook, key, now):
     offsets_file = STATE / f"{session_id}.offsets.json"
     sent = set(sent_file.read_text().split()) if sent_file.exists() else set()
     offsets = load_json(offsets_file, {})
+    # Discovery context carried between runs: commits seen but not yet pushed to a new branch.
+    discovery_file = STATE / f"{session_id}.discovery.json"
+    discovery = load_json(discovery_file, {})
+    commits = discovery.get("commits") if isinstance(discovery, dict) and isinstance(discovery.get("commits"), dict) else {}
 
     pending, read_to, found = [], {}, []
     for path in transcripts(transcript):
         turns, read_to[str(path)], rows = new_turns_and_rows(path, session_id, lane, offsets.get(str(path), 0))
         pending += [t for t in turns if t["request_id"] not in sent]
         if trckr_receipts:
-            found += trckr_receipts.discover(rows, session_id)
+            found += trckr_receipts.discover(rows, session_id, commits=commits)
     # Backlog left by an earlier run (budget hit, outage, or a rejected turn): it goes first.
     queue_file = STATE / f"{session_id}.queue.json"
     queued = [t for t in load_json(queue_file, []) if t.get("request_id") not in sent]
@@ -265,6 +269,8 @@ def _run(hook, key, now):
     send_receipts(session_id, key, found, deadline, now)
     offsets.update(read_to)
     offsets_file.write_text(json.dumps(offsets), encoding="utf-8")
+    if trckr_receipts:
+        discovery_file.write_text(json.dumps({"commits": commits}), encoding="utf-8")
     return delivered
 
 

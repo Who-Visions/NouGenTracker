@@ -57,11 +57,17 @@ def _call_text(use):
     return f"{use.get('name', '')} {cmd if isinstance(cmd, str) else json.dumps(inp)}"
 
 
-def discover(rows, session_id, uses=None):
+MAX_COMMITS = 50  # branch -> (sha, subject) kept between runs; only the newest matter
+
+
+def discover(rows, session_id, uses=None, commits=None):
     """Receipts in parsed transcript rows. `uses` maps tool_use_id to call text across calls, so a
-    result whose call sits in an earlier slice of the file is still matched to it."""
+    result whose call sits in an earlier slice of the file is still matched to it. `commits` maps
+    branch to (sha, subject) the same way, so a commit in one turn and its new-branch push in a
+    later turn (a later hook run) still yield the commit receipt. Both are updated in place."""
     uses = {} if uses is None else uses
-    found, commits = {}, {}
+    commits = {} if commits is None else commits
+    found = {}
 
     def add(kind, ref, title, at):
         found.setdefault((kind, ref), {"session_id": session_id, "kind": kind, "ref": ref, "title": title, "at": at})
@@ -81,6 +87,8 @@ def discover(rows, session_id, uses=None):
                 _scan(call, text, at, add, commits)
     except Exception:  # noqa: BLE001 - discovery must never break the hook
         pass
+    for branch in list(commits)[:-MAX_COMMITS]:
+        commits.pop(branch, None)
     return list(found.values())
 
 
@@ -98,6 +106,7 @@ def _scan(call, text, at, add, commits):
             add("pr_merged", m.group(1), m.group(0), at)
     # Commits made in this result, remembered so a first push of a new branch can name its sha.
     for m in COMMIT_LINE.finditer(text):
+        commits.pop(m.group(1), None)
         commits[m.group(1)] = (m.group(2), m.group(3))
     if not known or "git push" in low or "git_push" in low:
         remote = PUSH_REMOTE.search(text)
