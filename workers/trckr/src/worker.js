@@ -6,6 +6,7 @@ import { priceTurn } from './engine.js';
 import { accountingMeta } from './accounting.js';
 import { createMcp, TOOLS } from './mcp.js';
 import { createBudgets, budgetText } from './budget.js';
+import { MAX_RECEIPTS, normalizeReceipt } from './builtburned.js';
 import { boardView, connectView } from './pages.js';
 import { SOURCES, refreshAll } from './pricing/pool.js';
 import { createStore, easternDay } from './store.js';
@@ -50,6 +51,7 @@ export function buildHelp(base) {
       '/v1/turns': 'POST: batch ingest of turns, up to 500 per request (ingest key)',
       '/v1/prices': 'GET: the price pools in force',
       '/v1/budget': 'GET or POST: budgets',
+      '/v1/receipts': 'POST: what sessions built (merged PRs, deploys, shards, commits), up to 500 per request, idempotent (ingest key)',
     },
     notes: ['Use a custom User-Agent: the edge blocks default library agents with error 1010.'],
     tools: TOOLS.map((t) => ({ name: t.name, description: String(t.description || '').split(/(?<=[.!?])\s/)[0] })),
@@ -157,6 +159,32 @@ export function makeApp(env, deps = {}) {
     return json(200, { recorded: out.filter((x) => x.ok).length, turns: out, ...(sessions.length ? { budget } : {}) });
   }
 
+  // Built vs burned: receipts a hook discovered in a transcript. Body: an array, or {receipts: [...]}.
+  async function receiptsApi(req) {
+    const who = await keyOwner(req);
+    if (!who) return badKey();
+    let body;
+    try {
+      body = await req.json();
+    } catch {
+      return json(400, { error: 'invalid_json' });
+    }
+    const list = Array.isArray(body) ? body : Array.isArray(body?.receipts) ? body.receipts : [body];
+    if (list.length > MAX_RECEIPTS) return json(413, { error: `at most ${MAX_RECEIPTS} receipts per request` });
+    const good = [];
+    const out = [];
+    for (const r of list) {
+      try {
+        good.push(normalizeReceipt(r, { session_id: body?.session_id, source: who.label }));
+      } catch (err) {
+        out.push({ ok: false, kind: r?.kind ?? null, ref: r?.ref ?? null, error: String(err?.message || err).slice(0, 200) });
+      }
+    }
+    const saved = await store.recordReceipts(who.owner, good);
+    for (const x of saved) out.push({ ok: true, ...x });
+    return json(200, { recorded: saved.filter((x) => x.new).length, duplicates: saved.filter((x) => !x.new).length, rejected: list.length - good.length, receipts: out });
+  }
+
   async function handleMcp(req, auth) {
     const who = await auth.verify(req);
     if (!who) return json(401, { error: 'invalid_token' }, { 'www-authenticate': auth.challengeFor('/mcp') });
@@ -202,6 +230,7 @@ export function makeApp(env, deps = {}) {
     if (handled) return handled;
 
     if (url.pathname === '/v1/turns' && req.method === 'POST') return ingest(req);
+    if (url.pathname === '/v1/receipts' && req.method === 'POST') return receiptsApi(req);
     if (url.pathname === '/v1/budget' && (req.method === 'GET' || req.method === 'POST')) return budgetApi(req, url);
     if (url.pathname === '/v1/prices' && req.method === 'GET') {
       const ps = await pools();

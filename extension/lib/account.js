@@ -1,6 +1,6 @@
 // "Connect Trckr": the extension signs in to trckr.nougenai.com exactly as Claude and ChatGPT do
 // (open client registration, Google sign-in, consent, PKCE) and then calls the same MCP tools:
-// trckr_usage, trckr_budgets, trckr_session. Nothing here is new server code; it is a client of
+// trckr_usage, trckr_budgets, trckr_built_burned, trckr_session. Nothing here is new server code; it is a client of
 // workers/trckr. Pure helpers take fetch and storage as arguments so the tests can run them
 // against the worker in-process.
 (function (root, factory) {
@@ -77,12 +77,29 @@
     return new Date(now.getTime() - sinceMidnight).toISOString();
   }
 
-  // Everything the popup's account panel shows, in one round of three calls.
+  // Bill style for the built vs burned row: cents, or the precise figure under a cent.
+  const bill = (v) => (v >= 0.01 ? `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : v > 0 ? `$${v.toFixed(5)}` : '$0.00');
+
+  // The latest few sessions as "<label>: $X burned, N built" (trckr_built_burned, last 7 days).
+  function builtBurnedRows(top, n = 3) {
+    return ((top && top.sessions) || []).slice(0, n).map((x) => ({
+      session_id: x.session_id,
+      label: x.label || x.session_id,
+      burned_usd: x.burned.usd,
+      built: x.built.total,
+      last_at: x.last_at || null,
+      line: `${x.label || x.session_id}: ${bill(x.burned.usd)} burned, ${x.built.total} built`,
+    }));
+  }
+
+  // Everything the popup's account panel shows, in one round of four calls. Built vs burned is
+  // optional: a server without it still fills the rest of the panel.
   async function snapshot(base, accessToken, fetchImpl, now = new Date()) {
-    const [today, week, budgets] = await Promise.all([
+    const [today, week, budgets, built] = await Promise.all([
       callTool(base, accessToken, 'trckr_usage', { group_by: 'model', since: easternMidnight(now) }, fetchImpl),
       callTool(base, accessToken, 'trckr_usage', { group_by: 'day' }, fetchImpl),
       callTool(base, accessToken, 'trckr_budgets', {}, fetchImpl),
+      callTool(base, accessToken, 'trckr_built_burned', { limit: 3 }, fetchImpl).catch((e) => { if (e.code === 401) throw e; return null; }),
     ]);
     // Cache rate over the whole window, from the token sums Trckr returns per row.
     const hit = (rows) => {
@@ -111,8 +128,9 @@
       budgets: all.slice(0, 6),
       budget_count: all.length,
       budgets_over: all.filter((b) => b.state === 'over').length,
+      built_burned: builtBurnedRows(built),
     };
   }
 
-  return { pkce, register, authorizeUrl, parseCallback, exchange, refresh, callTool, easternMidnight, snapshot };
+  return { pkce, register, authorizeUrl, parseCallback, exchange, refresh, callTool, easternMidnight, snapshot, builtBurnedRows };
 });

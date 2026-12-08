@@ -40,7 +40,7 @@ export const easternDay = (iso) => ET_DAY.format(new Date(iso));
 
 // Every table the Worker's SQL touches. test/schema.test.mjs pins this to what the migrations
 // create, so it cannot drift in either direction.
-export const REQUIRED_TABLES = ['turns', 'snapshots', 'snapshot_reads', 'ingest_keys', 'settings', 'budgets', 'budget_events', 'fetch_log'];
+export const REQUIRED_TABLES = ['turns', 'snapshots', 'snapshot_reads', 'ingest_keys', 'settings', 'budgets', 'budget_events', 'fetch_log', 'receipts'];
 
 // The stored numbers of a turn row, shaped for a caller's response.
 function retainedView(r) {
@@ -432,6 +432,37 @@ export function createStore(db) {
 
     async markBudgetAlerts(ids, at) {
       for (const id of ids) await run('UPDATE budget_events SET notified_at = ? WHERE id = ?', at, id);
+    },
+
+    // Built: receipts a session left (see builtburned.js). Insert-or-ignore on owner + session +
+    // kind + ref, so a hook can re-send every turn and each receipt counts once. Returns, per item,
+    // whether it was new.
+    async recordReceipts(owner, list) {
+      const out = [];
+      const at = new Date().toISOString();
+      for (const r of list) {
+        const res = await run(
+          `INSERT INTO receipts (owner, session_id, kind, ref, title, at, source, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(owner, session_id, kind, ref) DO NOTHING`,
+          owner, r.session_id, r.kind, r.ref, r.title || null, r.at, r.source || null, at,
+        );
+        out.push({ session_id: r.session_id, kind: r.kind, ref: r.ref, new: Number(res?.meta?.changes || 0) > 0 });
+      }
+      return out;
+    },
+    async listReceipts(owner, session_id, limit = 200) {
+      return all('SELECT session_id, kind, ref, title, at, source FROM receipts WHERE owner = ? AND session_id = ? ORDER BY at DESC, id DESC LIMIT ?', owner, session_id, limit);
+    },
+    // { session_id: { kind: n } } for the given sessions.
+    async receiptCounts(owner, session_ids) {
+      if (!session_ids.length) return {};
+      const rows = await all(
+        `SELECT session_id, kind, COUNT(*) AS n FROM receipts WHERE owner = ? AND session_id IN (${session_ids.map(() => '?').join(', ')}) GROUP BY session_id, kind`,
+        owner, ...session_ids,
+      );
+      const out = {};
+      for (const r of rows) (out[r.session_id] ||= {})[r.kind] = r.n;
+      return out;
     },
 
     async createIngestKey(owner, label, keyHash) {

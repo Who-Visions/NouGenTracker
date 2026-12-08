@@ -69,6 +69,18 @@ test('Connect Trckr signs in with PKCE and reads live spend, cache rate and budg
   assert.equal(Math.round(s2.today.estimated_cost_usd * 1e6), 100000);
   assert.deepEqual([Math.round(s2.today.estimated_low_usd * 1e6), Math.round(s2.today.estimated_high_usd * 1e6)], [50000, 200000]);
 
+  // Built vs burned: the latest sessions as "<label>: $X burned, N built", from the same snapshot.
+  await A.callTool(BASE, tok.access_token, 'trckr_receipt', { session_id: 'blade-1', receipts: [{ kind: 'pr_merged', ref: 'a'.repeat(40) }, { kind: 'deploy', ref: 'v-1' }] }, f);
+  await A.callTool(BASE, tok.access_token, 'trckr_receipt', { session_id: 'blade-1', kind: 'deploy', ref: 'v-1' }, f);
+  const s3 = await A.snapshot(BASE, tok.access_token, f, now);
+  assert.equal(s3.built_burned.length, 3);
+  assert.equal(s3.built_burned[0].session_id, 'web-1');
+  const blade = s3.built_burned.find((x) => x.session_id === 'blade-1');
+  assert.equal(blade.built, 2);
+  assert.equal(blade.line, 'Blade build: $0.05 burned, 2 built');
+  assert.equal(s.built_burned.find((x) => x.session_id === 'blade-1').built, 0);
+  assert.deepEqual(A.builtBurnedRows(null), []);
+
   const again = await A.refresh(BASE, tok.refresh_token, f);
   assert.ok(again.access_token);
   await assert.rejects(A.callTool(BASE, 'not-a-token', 'trckr_budgets', {}, f), (e) => e.code === 401);
