@@ -43,7 +43,7 @@ test('a model missing from the page read at the turn is priced from the later re
 test('a model dropped from the page before the turn bills at its last published rate', async () => {
   const store = freshStore();
   const band = { min_prompt_tokens: null, max_prompt_tokens: null, valid_from: null, valid_until: null, input: 0.3, output: 2.5, cache_read: null, cache_write_5m: null, cache_write_1h: null };
-  const base = { source: 'google', source_url: 'u', page_url: 'p', http_status: 200, body_sha256: 'x', parser: 'trckr-parse/1', rejected: [] };
+  const base = { source: 'google', source_url: 'u', page_url: 'p', http_status: 200, body_sha256: 'x', parser: 'trckr-parse/2', rejected: [] };
   await store.saveSnapshot({ ...base, snapshot_id: 'old', fetched_at: '2026-11-24T00:00:00.000Z', models: [{ provider: 'google', model: 'gemini-2-5-flash', display: 'Gemini 2.5 Flash', bands: [band] }] });
   await store.saveSnapshot({ ...base, snapshot_id: 'new', fetched_at: '2026-12-02T00:00:00.000Z', models: [{ provider: 'google', model: 'gemini-2-5-flash-lite', display: 'Lite', bands: [band] }] });
   const p = await priceTurn(store, { provider: 'google', model: 'gemini-2.5-flash', at: '2026-12-04T00:00:00Z', input_tokens: 1_000_000, output_tokens: 0 });
