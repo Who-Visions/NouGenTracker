@@ -132,5 +132,25 @@
     };
   }
 
-  return { pkce, register, authorizeUrl, parseCallback, exchange, refresh, callTool, easternMidnight, snapshot, builtBurnedRows };
+  // Which browser this is, for a hook key's label ("Edge extension"). Brave hides in the UA, so it is
+  // checked by its own navigator flag first.
+  function browserName(nav) {
+    const n = nav || (typeof navigator !== 'undefined' ? navigator : {});
+    if (n.brave) return 'Brave';
+    const brands = ((n.userAgentData && n.userAgentData.brands) || []).map((b) => b.brand);
+    const ua = String(n.userAgent || '');
+    if (brands.includes('Microsoft Edge') || / Edg\//.test(ua)) return 'Edge';
+    if (brands.includes('Opera') || / OPR\//.test(ua)) return 'Opera';
+    if (brands.includes('Google Chrome') || / Chrome\//.test(ua)) return 'Chrome';
+    return 'Browser';
+  }
+
+  // Mint a hook key for this account (shown once; Trckr keeps only its hash).
+  async function hookKey(base, accessToken, browser, fetchImpl) {
+    const out = await callTool(base, accessToken, 'trckr_ingest_key', { label: `${browser} extension` }, fetchImpl);
+    if (!out || !String(out.key || '').startsWith('trk_')) throw new Error('Trckr did not return a key');
+    return { key: out.key, label: out.label };
+  }
+
+  return { pkce, register, authorizeUrl, parseCallback, exchange, refresh, callTool, easternMidnight, snapshot, builtBurnedRows, browserName, hookKey };
 });

@@ -7,7 +7,7 @@ import { accountingMeta } from './accounting.js';
 import { createMcp, TOOLS } from './mcp.js';
 import { createBudgets, budgetText } from './budget.js';
 import { MAX_RECEIPTS, normalizeReceipt } from './builtburned.js';
-import { boardView, connectView } from './pages.js';
+import { boardView, connectView, startView } from './pages.js';
 import { SOURCES, refreshAll } from './pricing/pool.js';
 import { createStore, easternDay } from './store.js';
 
@@ -48,6 +48,7 @@ export function buildHelp(base) {
       '/healthz': 'Liveness (200 when up)',
       '/help': 'This page',
       '/connect': 'How to connect a client',
+      '/start': 'Three-step onboarding: install the extension, connect, watch the cost per turn',
       '/v1/turns': 'POST: batch ingest of turns, up to 500 per request (ingest key)',
       '/v1/prices': 'GET: the price pools in force',
       '/v1/budget': 'GET or POST: budgets',
@@ -61,6 +62,8 @@ export function buildHelp(base) {
 export function makeApp(env, deps = {}) {
   const store = deps.store || createStore(env.DB);
   const tenant = env.TRCKR_TENANT || 'nougen';
+  // Off unless set: allowlisted accounts only, every caller on the fleet tenant, exactly as before.
+  const openSignup = ['on', 'true', '1', 'yes'].includes(String(env.TRCKR_OPEN_SIGNUP || '').trim().toLowerCase());
   const baseFor = (req) => (env.PUBLIC_BASE_URL || new URL(req.url).origin).replace(/\/$/, '');
   // TRCKR_SIGNING_SECRET wins when set; otherwise the Worker mints its own once and keeps it in D1.
   let secretP;
@@ -74,10 +77,17 @@ export function makeApp(env, deps = {}) {
       signingSecret: await signingSecret(),
       googleRedirect: env.GOOGLE_REDIRECT_URI,
       googleExchange: deps.googleExchange,
+      openSignup,
+      fleetTenant: tenant,
       now: deps.now,
     });
   const budgets = createBudgets({ store });
-  const mcp = createMcp({ store, tenant, fetchImpl: deps.fetchImpl, canRefresh: env.TRCKR_REFRESH !== 'off' });
+  // One MCP per tenant, built on first use: each signed-in account reads and writes only its own rows.
+  const mcps = new Map();
+  const mcpFor = (who) => {
+    if (!mcps.has(who.tenant)) mcps.set(who.tenant, createMcp({ store, tenant: who.tenant, fleet: who.fleet, fetchImpl: deps.fetchImpl, canRefresh: env.TRCKR_REFRESH !== 'off' }));
+    return mcps.get(who.tenant);
+  };
 
   async function pools() {
     return Promise.all(SOURCES.map(async (s) => ({ id: s.id, label: s.label, page: s.page, snapshot: await store.latestSnapshot(s.id), last: await store.lastFetch(s.id) })));
@@ -186,8 +196,9 @@ export function makeApp(env, deps = {}) {
   }
 
   async function handleMcp(req, auth) {
-    const who = await auth.verify(req);
+    const who = await auth.bearer(req);
     if (!who) return json(401, { error: 'invalid_token' }, { 'www-authenticate': auth.challengeFor('/mcp') });
+    const mcp = mcpFor(who);
     if (req.method === 'GET') return json(405, { error: 'SSE stream not offered; POST JSON-RPC to /mcp' }, { allow: 'POST' });
     if (req.method === 'DELETE') return new Response(null, { status: 204, headers: CORS });
     let msg;
@@ -222,6 +233,7 @@ export function makeApp(env, deps = {}) {
     }
     if (url.pathname === '/help' && req.method === 'GET') return json(200, buildHelp(base));
     if (url.pathname === '/assets/trckr.js') return new Response(BOARD_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+    if (url.pathname === '/start' || url.pathname === '/start/') return new Response(startView({ base, extensionUrl: env.TRCKR_EXTENSION_URL || null }), { headers: PAGE_HEADERS });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /mcp\n', { headers: { 'content-type': 'text/plain' } });
 
     const auth = await authFor(base);
@@ -240,8 +252,9 @@ export function makeApp(env, deps = {}) {
     }
 
     if (url.pathname === '/' || url.pathname === '/connect') {
-      const user = await auth.webSession(req);
-      if (url.pathname === '/connect') return new Response(connectView({ base, user }), { headers: PAGE_HEADERS });
+      const me = await auth.webIdentity(req);
+      const user = me?.email || null;
+      if (url.pathname === '/connect') return new Response(connectView({ base, user, open: openSignup }), { headers: PAGE_HEADERS });
       const ps = await pools();
       if (!ps.some((p) => p.snapshot) && ctx?.waitUntil) ctx.waitUntil(refreshAll(store, { fetchImpl: deps.fetchImpl }));
       let usage = null;
@@ -250,10 +263,10 @@ export function makeApp(env, deps = {}) {
       if (user) {
         const dayStart = new Date(Date.now() - 36 * 3600000).toISOString();
         const today = easternDay(new Date().toISOString());
-        const byDay = await store.usage(tenant, { group_by: 'day', since: new Date(Date.now() - 14 * 86400000).toISOString() });
+        const byDay = await store.usage(me.tenant, { group_by: 'day', since: new Date(Date.now() - 14 * 86400000).toISOString() });
         usage = { today: byDay.find((d) => d.key === today) || null };
         days = byDay;
-        turns = await store.listTurns(tenant, { since: dayStart, limit: 40 });
+        turns = await store.listTurns(me.tenant, { since: dayStart, limit: 40 });
       }
       return new Response(boardView({ base, user, pools: ps, usage, turns, days, sample: deps.sampleNote }), { headers: PAGE_HEADERS });
     }
@@ -262,7 +275,9 @@ export function makeApp(env, deps = {}) {
 
   // Two crons: prices every 30 minutes, the model-free budget watcher every 5. No cron given (tests) runs both.
   async function scheduled(cron) {
-    const watch = () => budgets.watch({ alertUrl: env.TRCKR_ALERT_URL, alertToken: env.TRCKR_ALERT_TOKEN, fetchImpl: deps.alertFetch || deps.fetchImpl || ((...a) => globalThis.fetch(...a)) });
+    // Only the fleet's own budgets page the fleet's alert hook, whether or not sign-up is open now:
+    // outside accounts made while it was on keep their rows after it is switched off.
+    const watch = () => budgets.watch({ alertOwner: tenant, alertUrl: env.TRCKR_ALERT_URL, alertToken: env.TRCKR_ALERT_TOKEN, fetchImpl: deps.alertFetch || deps.fetchImpl || ((...a) => globalThis.fetch(...a)) });
     if (cron === '*/5 * * * *') {
       await repriceUnpriced(store);
       return watch();

@@ -425,11 +425,11 @@ export function createStore(db) {
       return (await all("SELECT DISTINCT owner FROM budgets WHERE state != 'closed'")).map((r) => r.owner);
     },
 
-    async pendingBudgetAlerts(limit = 50) {
+    async pendingBudgetAlerts(limit = 50, owner = null) {
       return all(
         `SELECT e.*, b.label, b.stop_rule FROM budget_events e LEFT JOIN budgets b ON b.owner = e.owner AND b.session_id = e.session_id
-          WHERE e.kind = 'over' AND e.notified_at IS NULL ORDER BY e.id LIMIT ?`,
-        limit,
+          WHERE e.kind = 'over' AND e.notified_at IS NULL${owner ? ' AND e.owner = ?' : ''} ORDER BY e.id LIMIT ?`,
+        ...(owner ? [owner, limit] : [limit]),
       );
     },
 
@@ -468,8 +468,19 @@ export function createStore(db) {
       return out;
     },
 
-    async createIngestKey(owner, label, keyHash) {
-      await run('INSERT INTO ingest_keys (key_hash, owner, label, created_at) VALUES (?, ?, ?, ?)', keyHash, owner, label, new Date().toISOString());
+    // With max set, the count check and the insert are one statement, so concurrent calls
+    // cannot push an account past its cap. Returns true when the key was stored.
+    async createIngestKey(owner, label, keyHash, max = null) {
+      if (max === null) {
+        await run('INSERT INTO ingest_keys (key_hash, owner, label, created_at) VALUES (?, ?, ?, ?)', keyHash, owner, label, new Date().toISOString());
+        return true;
+      }
+      const r = await run(
+        `INSERT INTO ingest_keys (key_hash, owner, label, created_at)
+           SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM ingest_keys WHERE owner = ?) < ?`,
+        keyHash, owner, label, new Date().toISOString(), owner, max,
+      );
+      return Number(r?.meta?.changes ?? r?.changes ?? 0) > 0;
     },
     async ingestOwner(keyHash) {
       const r = await first('SELECT owner, label FROM ingest_keys WHERE key_hash = ?', keyHash);
