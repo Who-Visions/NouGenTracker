@@ -15,6 +15,7 @@ import re
 import urllib.request
 import ssl
 import sqlite3
+from pathlib import Path
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -939,6 +940,114 @@ def locate_antigravity_rpc():
     return verified_conns
 
 # --- Parse Antigravity Logs & RPC ---
+# --- Antigravity conversation databases (exact usage, no server needed) ---
+# conversations/<cascade>.db keeps each model call in steps.metadata (protobuf):
+# field 9 is the usage message (1 model enum, 2 input, 3 output, 4 cache write,
+# 5 cache read) and field 1 is the call time (1 epoch seconds, 2 nanos). Only those
+# numbers and the model id are read; no prompt or reply text is touched.
+def _pb_fields(buf):
+    """Top-level (field, wire type, value) triples of one protobuf message."""
+    def varint(i):
+        value = shift = 0
+        while True:
+            byte = buf[i]
+            i += 1
+            value |= (byte & 127) << shift
+            shift += 7
+            if not byte & 128:
+                return value, i
+
+    i = 0
+    while i < len(buf):
+        key, i = varint(i)
+        field, wire = key >> 3, key & 7
+        if wire == 0:
+            value, i = varint(i)
+        elif wire in (1, 5):
+            size = 8 if wire == 1 else 4
+            value, i = buf[i:i + size], i + size
+        elif wire == 2:
+            size, i = varint(i)
+            if i + size > len(buf):
+                raise ValueError("truncated protobuf field")
+            value, i = buf[i:i + size], i + size
+        else:
+            raise ValueError("unsupported protobuf wire type")
+        yield field, wire, value
+
+
+def _pb_sub(buf, number):
+    return next((v for f, w, v in _pb_fields(buf) if f == number and w == 2), None)
+
+
+def _pb_ints(buf):
+    return {f: v for f, w, v in _pb_fields(buf) if w == 0}
+
+
+def read_antigravity_dbs(conversation_dirs):
+    """(calls, covered cascade ids) from every conversations/*.db.
+
+    A call copied into a backup root or a forked cascade is counted once. A
+    cascade is covered when its database holds any usage, so the transcript
+    estimate never adds a second count for it.
+    """
+    paths = []
+    for directory in conversation_dirs:
+        if os.path.isdir(directory):
+            paths += [os.path.join(directory, n) for n in sorted(os.listdir(directory)) if n.endswith(".db")]
+
+    names, raw, covered, seen = {}, [], set(), set()
+    for path in paths:
+        cascade = os.path.basename(path)[:-3]
+        try:
+            conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+        except (sqlite3.Error, ValueError):
+            continue
+        try:
+            steps = conn.execute("SELECT metadata FROM steps ORDER BY idx").fetchall()
+            gens = conn.execute("SELECT data FROM gen_metadata").fetchall()
+        except sqlite3.Error:
+            continue
+        finally:
+            conn.close()
+
+        for (data,) in gens:
+            try:
+                head = _pb_sub(data, 1)
+                usage, name = _pb_sub(head, 4), _pb_sub(head, 19)
+                if usage and name:
+                    names.setdefault(_pb_ints(usage).get(1), name.decode("utf-8"))
+            except (ValueError, IndexError, TypeError):
+                continue
+
+        for (meta,) in steps:
+            try:
+                usage, stamp = _pb_sub(meta or b"", 9), _pb_sub(meta or b"", 1)
+                if not usage or not stamp:
+                    continue
+                counts, clock = _pb_ints(usage), _pb_ints(stamp)
+                when, nanos = clock.get(1), clock.get(2, 0)
+            except (ValueError, IndexError, TypeError):
+                continue
+            tokens = tuple(counts.get(n, 0) for n in (2, 3, 4, 5))
+            if not when or not any(tokens):
+                continue
+            covered.add(cascade)
+            # Nanoseconds keep two real calls in one second apart; a copy keeps both.
+            key = (when, nanos, counts.get(1)) + tokens
+            if key not in seen:
+                seen.add(key)
+                raw.append((cascade, key))
+
+    calls = []
+    for cascade, (when, _, enum, it, ot, cc, cr) in raw:
+        calls.append({
+            "cascade": cascade, "epoch": when, "model": names.get(enum) or f"antigravity-model-{enum}",
+            "input_tokens": it, "output_tokens": ot, "cache_creation": cc, "cache_read": cr,
+        })
+    return calls, covered
+
+
 def parse_antigravity():
     by_day = defaultdict(lambda: defaultdict(int))
     by_model = defaultdict(lambda: defaultdict(int))
@@ -947,104 +1056,8 @@ def parse_antigravity():
     active_cascade_ids = set()
     rpc_scanned_invocations = 0
 
-    # 1. Attempt RPC Retrieval
-    rpc_conns = locate_antigravity_rpc()
-    for port, token in rpc_conns:
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        
-        # Get active trajectories
-        url_traj = f"https://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories"
-        req_traj = urllib.request.Request(
-            url_traj,
-            data=json.dumps({}).encode('utf-8'),
-            headers={
-                "Content-Type": "application/json",
-                "Connect-Protocol-Version": "1",
-                "X-Codeium-Csrf-Token": token
-            },
-            method="POST"
-        )
-        try:
-            with urllib.request.urlopen(req_traj, context=ctx, timeout=3) as resp:
-                traj_data = json.loads(resp.read().decode('utf-8'))
-                summaries = traj_data.get("trajectorySummaries", {})
-                for cascade_id in summaries.keys():
-                    active_cascade_ids.add(cascade_id)
-                    
-                    # Query metadata
-                    url_meta = f"https://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata"
-                    req_meta = urllib.request.Request(
-                        url_meta,
-                        data=json.dumps({"cascadeId": cascade_id}).encode('utf-8'),
-                        headers={
-                            "Content-Type": "application/json",
-                            "Connect-Protocol-Version": "1",
-                            "X-Codeium-Csrf-Token": token
-                        },
-                        method="POST"
-                    )
-                    with urllib.request.urlopen(req_meta, context=ctx, timeout=3) as resp_meta:
-                        meta_data = json.loads(resp_meta.read().decode('utf-8'))
-                        for item in meta_data.get("generatorMetadata", []):
-                            chat_model = item.get("chatModel", {})
-                            usage = chat_model.get("usage", {})
-                            if not usage:
-                                continue
-                            
-                            it = int(usage.get("inputTokens") or usage.get("input_token_count") or usage.get("prompt_token_count") or usage.get("prompt_eval_count") or 0)
-                            ot = int(usage.get("outputTokens") or usage.get("output_token_count") or usage.get("eval_count") or 0)
-                            cc = int(usage.get("cacheCreationInputTokens") or usage.get("cacheWriteTokens") or 0)
-                            cr = int(usage.get("cachedContentTokenCount") or usage.get("cached_content_token_count") or usage.get("cacheReadTokens") or 0)
-                            rt = int(usage.get("reasoning_tokens") or usage.get("thinking_tokens") or usage.get("reasoning_output_tokens") or 0)
-                            model_id = chat_model.get("model") or usage.get("model") or "unknown"
-                            model_name = resolve_model(model_id)
-                            
-                            ts_str = chat_model.get("chatStartMetadata", {}).get("createdAt")
-                            ts = None
-                            if ts_str:
-                                try:
-                                    ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00")).astimezone()
-                                except Exception:
-                                    pass
-                                    
-                            if ts and CUTOFF <= ts <= LIMIT_UPPER:
-                                day = ts.strftime("%Y-%m-%d")
-                                by_day[day]["input_tokens"] += it
-                                by_day[day]["output_tokens"] += ot
-                                by_day[day]["cache_creation_input_tokens"] += cc
-                                by_day[day]["cache_read_input_tokens"] += cr
-                                by_day[day]["reasoning_tokens"] += rt
-                                by_model[model_name]["input_tokens"] += it
-                                by_model[model_name]["output_tokens"] += ot
-                                by_model[model_name]["cache_creation_input_tokens"] += cc
-                                by_model[model_name]["cache_read_input_tokens"] += cr
-                                by_model[model_name]["reasoning_tokens"] += rt
-                                totals["input_tokens"] += it
-                                totals["output_tokens"] += ot
-                                totals["cache_creation_input_tokens"] += cc
-                                totals["cache_read_input_tokens"] += cr
-                                totals["reasoning_tokens"] += rt
-                                ALL_INVOCATIONS.append({
-                                    "timestamp": ts,
-                                    "source": "Antigravity (RPC)",
-                                    "model": model_name,
-                                    "input_tokens": it,
-                                    "output_tokens": ot,
-                                    "cache_creation": cc,
-                                    "cache_read": cr,
-                                    "reasoning": rt,
-                                    "exact": True,
-                                    "session_id": cascade_id,
-                                    "source_file": "RPC"
-                                })
-                                rpc_scanned_invocations += 1
-                                records += 1
-        except Exception:
-            pass
-
-    # 2. File-based Fallback for closed/archived sessions
+    # Transcripts on disk, walked first so the RPC can be asked about every cascade they name,
+    # not only the ones the language server has loaded right now.
     files = []
     for brain_dir in ANTIGRAVITY_BRAIN_DIRS:
         if os.path.exists(brain_dir):
@@ -1055,6 +1068,133 @@ def parse_antigravity():
                     if filename == "transcript.jsonl":
                         files.append(os.path.join(root, filename))
 
+    def conv_of(path):
+        parts = os.path.normpath(path).split(os.sep)
+        return parts[-4] if len(parts) >= 4 else "unknown_conv"
+
+    # 0. Exact usage from the conversation databases on disk. Covered cascades are
+    # skipped by both the RPC and the transcript-size fallback below.
+    db_calls, db_covered = read_antigravity_dbs(
+        [os.path.join(os.path.dirname(d), "conversations") for d in ANTIGRAVITY_BRAIN_DIRS])
+    active_cascade_ids |= db_covered
+    for call in db_calls:
+        ts = datetime.fromtimestamp(call["epoch"]).astimezone()
+        if not CUTOFF <= ts <= LIMIT_UPPER:
+            continue
+        day = ts.strftime("%Y-%m-%d")
+        model_name = resolve_model(call["model"])
+        for bucket in (by_day[day], by_model[model_name], totals):
+            bucket["input_tokens"] += call["input_tokens"]
+            bucket["output_tokens"] += call["output_tokens"]
+            bucket["cache_creation_input_tokens"] += call["cache_creation"]
+            bucket["cache_read_input_tokens"] += call["cache_read"]
+        ALL_INVOCATIONS.append({
+            "timestamp": ts,
+            "source": "Antigravity (DB)",
+            "model": model_name,
+            "input_tokens": call["input_tokens"],
+            "output_tokens": call["output_tokens"],
+            "cache_creation": call["cache_creation"],
+            "cache_read": call["cache_read"],
+            "reasoning": 0,
+            "exact": True,
+            "session_id": call["cascade"],
+            "source_file": "conversation db"
+        })
+        rpc_scanned_invocations += 1
+        records += 1
+
+    # 1. Exact usage from Antigravity's local language server (RPC): GetCascadeTrajectoryGeneratorMetadata
+    # returns each model call's real token usage. Ask about the loaded cascades AND every cascade with a
+    # transcript on disk. One cascade failing never stops the rest, and a cascade counts as covered only
+    # once the server returned usage for it, so the transcript-size fallback still catches the others.
+    def rpc_post(port, token, ctx, method, body, timeout=3):
+        req = urllib.request.Request(
+            f"https://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/{method}",
+            data=json.dumps(body).encode('utf-8'),
+            headers={"Content-Type": "application/json", "Connect-Protocol-Version": "1", "X-Codeium-Csrf-Token": token},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, context=ctx, timeout=timeout) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+
+    rpc_conns = locate_antigravity_rpc()
+    disk_ids = sorted({conv_of(f) for f in files} - {"unknown_conv"})
+    for port, token in rpc_conns:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        try:
+            loaded = list((rpc_post(port, token, ctx, "GetAllCascadeTrajectories", {}).get("trajectorySummaries") or {}).keys())
+        except Exception:
+            loaded = []
+        for cascade_id in loaded + [c for c in disk_ids if c not in loaded]:
+            if cascade_id in active_cascade_ids:
+                continue
+            try:
+                meta_data = rpc_post(port, token, ctx, "GetCascadeTrajectoryGeneratorMetadata", {"cascadeId": cascade_id})
+            except Exception:
+                continue
+            got = 0
+            for item in meta_data.get("generatorMetadata", []):
+                chat_model = item.get("chatModel", {})
+                usage = chat_model.get("usage", {})
+                if not usage:
+                    continue
+
+                it = int(usage.get("inputTokens") or usage.get("input_token_count") or usage.get("prompt_token_count") or usage.get("prompt_eval_count") or 0)
+                ot = int(usage.get("outputTokens") or usage.get("output_token_count") or usage.get("eval_count") or 0)
+                cc = int(usage.get("cacheCreationInputTokens") or usage.get("cacheWriteTokens") or 0)
+                cr = int(usage.get("cachedContentTokenCount") or usage.get("cached_content_token_count") or usage.get("cacheReadTokens") or 0)
+                rt = int(usage.get("reasoning_tokens") or usage.get("thinking_tokens") or usage.get("reasoning_output_tokens") or 0)
+                model_id = chat_model.get("model") or usage.get("model") or "unknown"
+                model_name = resolve_model(model_id)
+
+                ts_str = chat_model.get("chatStartMetadata", {}).get("createdAt")
+                ts = None
+                if ts_str:
+                    try:
+                        ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00")).astimezone()
+                    except Exception:
+                        pass
+
+                if ts and CUTOFF <= ts <= LIMIT_UPPER:
+                    day = ts.strftime("%Y-%m-%d")
+                    by_day[day]["input_tokens"] += it
+                    by_day[day]["output_tokens"] += ot
+                    by_day[day]["cache_creation_input_tokens"] += cc
+                    by_day[day]["cache_read_input_tokens"] += cr
+                    by_day[day]["reasoning_tokens"] += rt
+                    by_model[model_name]["input_tokens"] += it
+                    by_model[model_name]["output_tokens"] += ot
+                    by_model[model_name]["cache_creation_input_tokens"] += cc
+                    by_model[model_name]["cache_read_input_tokens"] += cr
+                    by_model[model_name]["reasoning_tokens"] += rt
+                    totals["input_tokens"] += it
+                    totals["output_tokens"] += ot
+                    totals["cache_creation_input_tokens"] += cc
+                    totals["cache_read_input_tokens"] += cr
+                    totals["reasoning_tokens"] += rt
+                    ALL_INVOCATIONS.append({
+                        "timestamp": ts,
+                        "source": "Antigravity (RPC)",
+                        "model": model_name,
+                        "input_tokens": it,
+                        "output_tokens": ot,
+                        "cache_creation": cc,
+                        "cache_read": cr,
+                        "reasoning": rt,
+                        "exact": True,
+                        "session_id": cascade_id,
+                        "source_file": "RPC"
+                    })
+                    rpc_scanned_invocations += 1
+                    got += 1
+                    records += 1
+            if got:
+                active_cascade_ids.add(cascade_id)
+
+    # 2. Transcript-size fallback for cascades the RPC did not answer: tokens = characters / 4.
     seen = set()
     fallback_transcripts_scanned = 0
     fallback_invocations_estimated = 0

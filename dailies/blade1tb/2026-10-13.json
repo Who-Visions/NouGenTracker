@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-10-13",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 21025130,
-    "input_tokens": 855407,
-    "output_tokens": 156611,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 2321381,
-    "cache_read": 325038501,
-    "input_tokens": 2686658,
-    "output_tokens": 467086,
+    "cache_read": 369368241,
+    "input_tokens": 6961280,
+    "output_tokens": 717131,
     "reasoning": 62316
   },
   "generated_at": "2026-10-14T23:55:30-04:00",
@@ -25,13 +25,6 @@
       "cache_read": 0,
       "input_tokens": 0,
       "output_tokens": 0,
-      "reasoning": 0
-    },
-    "Claude Opus 5.5 (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 495920,
-      "input_tokens": 27920,
-      "output_tokens": 8755,
       "reasoning": 0
     },
     "claude-haiku-5-5": {
@@ -62,11 +55,11 @@
       "output_tokens": 15625,
       "reasoning": 2068
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.8-flash-control": {
       "cache_creation": 0,
-      "cache_read": 20529210,
-      "input_tokens": 827487,
-      "output_tokens": 147856,
+      "cache_read": 44329740,
+      "input_tokens": 4274622,
+      "output_tokens": 250045,
       "reasoning": 0
     },
     "gpt-5.6-luna": {
@@ -179,11 +172,11 @@
     "04dfe88c7ceb4bbe"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 21025130,
-      "input_tokens": 855407,
-      "output_tokens": 156611,
+      "cache_read": 44329740,
+      "input_tokens": 4274622,
+      "output_tokens": 250045,
       "reasoning": 0
     },
     "Claude Code": {
@@ -203,9 +196,9 @@
   },
   "totals": {
     "cache_creation": 2321381,
-    "cache_read": 346063631,
-    "input_tokens": 3542065,
-    "output_tokens": 623697,
+    "cache_read": 369368241,
+    "input_tokens": 6961280,
+    "output_tokens": 717131,
     "reasoning": 62316
   }
 }

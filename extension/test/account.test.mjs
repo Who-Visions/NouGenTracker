@@ -2,6 +2,7 @@
 // sign-in (stubbed exchange), consent, PKCE token, then the same MCP tools the popup reads.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createD1 } from '../../workers/trckr/dev/d1shim.mjs';
 import { makeApp } from '../../workers/trckr/src/worker.js';
@@ -12,9 +13,9 @@ const BASE = 'https://trckr.nougenai.com';
 const OWNER = 'owner@example.com';
 const REDIRECT = 'https://abcdefghijklmnop.chromiumapp.org/trckr'; // what chrome.identity.getRedirectURL('trckr') returns
 
-async function worker() {
-  const env = { DB: createD1(), PUBLIC_BASE_URL: BASE, TRCKR_SIGNING_SECRET: 's', TRCKR_ALLOWED_EMAILS: OWNER, GOOGLE_CLIENT_ID: 'gid', GOOGLE_REDIRECT_URI: 'https://eye.nougenai.com/oauth/google/callback' };
-  const app = makeApp(env, { fetchImpl: fixtureFetch(), googleExchange: async () => ({ email: OWNER, email_verified: true }) });
+async function worker({ email = OWNER, open } = {}) {
+  const env = { DB: createD1(), PUBLIC_BASE_URL: BASE, TRCKR_SIGNING_SECRET: 's', TRCKR_ALLOWED_EMAILS: OWNER, GOOGLE_CLIENT_ID: 'gid', GOOGLE_REDIRECT_URI: 'https://eye.nougenai.com/oauth/google/callback', ...(open ? { TRCKR_OPEN_SIGNUP: open } : {}) };
+  const app = makeApp(env, { fetchImpl: fixtureFetch(), googleExchange: async () => ({ email, email_verified: true }) });
   await app.scheduled();
   return (url, init) => app.fetch(new Request(url, init), { waitUntil() {} });
 }
@@ -90,4 +91,38 @@ test('Eastern midnight is computed in New York time', () => {
   assert.equal(A.easternMidnight(new Date('2026-12-07T19:44:00Z')), '2026-12-07T05:00:00.000Z');
   assert.equal(A.easternMidnight(new Date('2026-12-07T03:00:00Z')), '2026-12-06T05:00:00.000Z');
   assert.equal(A.easternMidnight(new Date('2026-07-04T12:00:00Z')), '2026-07-04T04:00:00.000Z');
+});
+
+test('any Google account can connect when open sign-up is on, and Get a hook key works for it', async () => {
+  const f = await worker({ email: 'prospect@gmail.com', open: 'on' });
+  const clientId = await A.register(BASE, REDIRECT, f);
+  const { verifier, challenge } = await A.pkce();
+  const back = await browserSignIn(f, A.authorizeUrl(BASE, { clientId, redirectUri: REDIRECT, challenge, state: 'p1' }));
+  const tok = await A.exchange(BASE, { code: A.parseCallback(back, 'p1'), verifier, redirectUri: REDIRECT }, f);
+  const got = await A.hookKey(BASE, tok.access_token, A.browserName({ userAgent: 'Mozilla/5.0 Chrome/131.0 Safari/537.36' }), f);
+  assert.equal(got.label, 'Chrome extension');
+  assert.ok(got.key.startsWith('trk_'));
+  const now = new Date();
+  const post = await f(`${BASE}/v1/turns`, { method: 'POST', headers: { authorization: `Bearer ${got.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'claude-opus-5-5', provider: 'anthropic', request_id: 'x1', session_id: 'p', at: now.toISOString(), input_tokens: 1000, output_tokens: 100 }) });
+  assert.equal((await post.json()).recorded, 1);
+  const s = await A.snapshot(BASE, tok.access_token, f, now);
+  assert.equal(s.today.turns, 1, 'the hook turn lands in the prospect own ledger');
+});
+
+test('browserName labels the hook key by browser', () => {
+  assert.equal(A.browserName({ userAgent: 'Mozilla/5.0 Chrome/131.0 Safari/537.36 Edg/131.0' }), 'Edge');
+  assert.equal(A.browserName({ brave: {}, userAgent: 'Chrome/131' }), 'Brave');
+  assert.equal(A.browserName({ userAgentData: { brands: [{ brand: 'Google Chrome' }] }, userAgent: '' }), 'Chrome');
+  assert.equal(A.browserName({ userAgent: 'Mozilla/5.0 Chrome/131.0 OPR/115.0' }), 'Opera');
+  assert.equal(A.browserName({}), 'Browser');
+});
+
+test('popup copy: any Google account, a hook key button, a /start link, no long dashes', () => {
+  const html = readFileSync(new URL('../popup.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../popup.js', import.meta.url), 'utf8');
+  assert.match(html, /Works with any Google account/);
+  assert.match(js, /Works with any Google account/);
+  assert.match(js, /Get a hook key/);
+  assert.match(html, /trckr\.nougenai\.com\/start/);
+  assert.ok(!/[\u2013\u2014]/.test(html + js));
 });

@@ -3,16 +3,16 @@
   "date": "2026-05-25",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 94122300,
-    "input_tokens": 325498,
-    "output_tokens": 122833,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 0,
-    "input_tokens": 0,
-    "output_tokens": 0,
+    "cache_read": 103536727,
+    "input_tokens": 16152964,
+    "output_tokens": 337358,
     "reasoning": 0
   },
   "generated_at": "2026-09-23T11:51:00-04:00",
@@ -20,39 +20,46 @@
   "invocations": 919,
   "machine": "phoebus",
   "models": {
-    "claude-opus-4-6-thinking (estimated)": {
+    "antigravity-model-1050": {
       "cache_creation": 0,
-      "cache_read": 6021029,
-      "input_tokens": 13614,
-      "output_tokens": 8212,
+      "cache_read": 0,
+      "input_tokens": 49985,
+      "output_tokens": 1050,
       "reasoning": 0
     },
-    "gemini-3.5-flash-high (estimated)": {
+    "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 87252980,
-      "input_tokens": 284905,
-      "output_tokens": 106110,
+      "cache_read": 2992735,
+      "input_tokens": 616147,
+      "output_tokens": 18516,
       "reasoning": 0
     },
-    "gemini-3.5-flash-low (estimated)": {
+    "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 498232,
-      "input_tokens": 15684,
-      "output_tokens": 3533,
+      "cache_read": 34154723,
+      "input_tokens": 5533351,
+      "output_tokens": 122404,
       "reasoning": 0
     },
-    "gemini-3.5-flash-medium (estimated)": {
+    "gemini-3-flash-b": {
       "cache_creation": 0,
-      "cache_read": 144127,
-      "input_tokens": 105,
-      "output_tokens": 455,
+      "cache_read": 66389269,
+      "input_tokens": 8947637,
+      "output_tokens": 189703,
       "reasoning": 0
     },
-    "gpt-oss-120b-medium (estimated)": {
+    "gemini-3.5-flash": {
       "cache_creation": 0,
-      "cache_read": 205932,
-      "input_tokens": 11190,
-      "output_tokens": 4523,
+      "cache_read": 0,
+      "input_tokens": 167820,
+      "output_tokens": 807,
+      "reasoning": 0
+    },
+    "gpt-oss-120b-medium": {
+      "cache_creation": 0,
+      "cache_read": 0,
+      "input_tokens": 838024,
+      "output_tokens": 4878,
       "reasoning": 0
     }
   },

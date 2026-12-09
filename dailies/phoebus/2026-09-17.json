@@ -3,16 +3,16 @@
   "date": "2026-09-17",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 268724957,
-    "input_tokens": 113558,
-    "output_tokens": 89323,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 42043392,
-    "input_tokens": 1308533,
-    "output_tokens": 62035,
+    "cache_read": 83066912,
+    "input_tokens": 5153746,
+    "output_tokens": 179777,
     "reasoning": 51697
   },
   "generated_at": "2026-09-23T11:51:00-04:00",
@@ -20,11 +20,11 @@
   "invocations": 658,
   "machine": "phoebus",
   "models": {
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.6-flash": {
       "cache_creation": 0,
-      "cache_read": 268724957,
-      "input_tokens": 113558,
-      "output_tokens": 89323,
+      "cache_read": 41023520,
+      "input_tokens": 3845213,
+      "output_tokens": 117742,
       "reasoning": 0
     },
     "gpt-5.6-luna": {

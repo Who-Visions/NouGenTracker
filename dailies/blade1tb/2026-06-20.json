@@ -1,30 +1,30 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-06-20",
   "estimated": {
-    "cache_creation": 0,
-    "cache_read": 244177,
-    "input_tokens": 13693,
-    "output_tokens": 3365,
-    "reasoning": 0
-  },
-  "exact": {
     "cache_creation": 0,
     "cache_read": 0,
     "input_tokens": 0,
     "output_tokens": 0,
     "reasoning": 0
   },
-  "generated_at": "2026-08-28T18:36:21-04:00",
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 1445755,
+    "input_tokens": 259769,
+    "output_tokens": 13471,
+    "reasoning": 0
+  },
+  "generated_at": "2026-12-08T19:56:00-05:00",
   "generated_by": "claude-cli",
-  "invocations": 20,
+  "invocations": 21,
   "machine": "blade1tb",
   "models": {
-    "gemini-3.5-flash-high (estimated)": {
+    "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 244177,
-      "input_tokens": 13693,
-      "output_tokens": 3365,
+      "cache_read": 1445755,
+      "input_tokens": 259769,
+      "output_tokens": 13471,
       "reasoning": 0
     }
   },
@@ -32,41 +32,42 @@
   "provider_stats": {},
   "schema": 3,
   "sketch": [
-    "00e84af3711c0435",
-    "17ea1466e170cd97",
-    "246d337bd4556518",
-    "254b3e4b7b8835aa",
-    "2c96dc8b9e5d1182",
-    "3c8c84981eaf411b",
-    "46ccefe15bb0ff74",
-    "471ef739bc46412f",
-    "4b0ccbed30ec3c53",
-    "51142bbb9a16d0d6",
-    "7bb8ba823f6c1100",
-    "92a8b666ee0a387d",
-    "955c8c945c47277e",
-    "9ad58eba2571a915",
-    "a6c70aa55190df70",
-    "ca0d65d5f3194c53",
-    "e88af447a174c835",
-    "f778f2cb6532e3a2",
-    "fc6bb58e111e9cd7",
-    "ffd9e1071d71429c"
+    "0f28e8e03ee4e14d",
+    "1b93c41ea90e7e4e",
+    "3522d112a6b7c0c4",
+    "40751952efcfd6bf",
+    "4ee4f9a58e09b58a",
+    "532eea0c4f62bdca",
+    "5ae77cb2a1920d0c",
+    "64253229239524b4",
+    "6b3b25d638c983f2",
+    "75dfd0714e0816bd",
+    "7cbcc23061f25d4c",
+    "a6bf1d9e4180d1c1",
+    "ae659750e2a63838",
+    "b658d9b8d65c27ed",
+    "b75c98c979b39c0a",
+    "b8ac08ccb1083df8",
+    "c244feb28b1850b4",
+    "ea95a9bc655cccf5",
+    "ed093947b8fe49eb",
+    "ee7a48d5ada12daa",
+    "fdab8ae9e855727c"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 244177,
-      "input_tokens": 13693,
-      "output_tokens": 3365,
+      "cache_read": 1445755,
+      "input_tokens": 259769,
+      "output_tokens": 13471,
       "reasoning": 0
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 244177,
-    "input_tokens": 13693,
-    "output_tokens": 3365,
+    "cache_read": 1445755,
+    "input_tokens": 259769,
+    "output_tokens": 13471,
     "reasoning": 0
   }
 }

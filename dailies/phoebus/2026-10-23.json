@@ -3,16 +3,16 @@
   "date": "2026-10-23",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 12381321,
-    "input_tokens": 131426,
-    "output_tokens": 42029,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 0,
-    "input_tokens": 0,
-    "output_tokens": 0,
+    "cache_read": 42216640,
+    "input_tokens": 2301633,
+    "output_tokens": 92350,
     "reasoning": 0
   },
   "generated_at": "2026-10-24T23:12:54-04:00",
@@ -20,18 +20,18 @@
   "invocations": 359,
   "machine": "phoebus",
   "models": {
-    "Claude Opus 5.5 (Low) (estimated)": {
+    "claude-opus-5-5-low": {
       "cache_creation": 0,
-      "cache_read": 1772375,
-      "input_tokens": 6603,
-      "output_tokens": 4965,
+      "cache_read": 2829346,
+      "input_tokens": 272582,
+      "output_tokens": 9978,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.8-flash-n": {
       "cache_creation": 0,
-      "cache_read": 10608946,
-      "input_tokens": 124823,
-      "output_tokens": 37064,
+      "cache_read": 39387294,
+      "input_tokens": 2029051,
+      "output_tokens": 82372,
       "reasoning": 0
     }
   },

@@ -9,6 +9,7 @@ import { sha256b64u } from './auth.js';
 import { createBudgets, budgetText } from './budget.js';
 import { accountingMeta, confidence } from './accounting.js';
 import { RECEIPT_KINDS, MAX_RECEIPTS, normalizeReceipt, builtBurned, topBuiltBurned } from './builtburned.js';
+import { historyText, tenantHistory } from './history.js';
 
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER = { name: 'nougen-trckr', title: 'NouGen//Trckr', version: '1.0.0' };
@@ -25,6 +26,7 @@ const TURN_PROPS = {
   cache_write_5m_tokens: { type: 'integer', minimum: 0, description: 'Tokens written to a 5 minute cache (OpenAI cache writes go here)' },
   cache_write_1h_tokens: { type: 'integer', minimum: 0, description: 'Tokens written to a 1 hour cache' },
   reasoning_tokens: { type: 'integer', minimum: 0, description: 'Reasoning tokens, informational (already inside output)' },
+  cache_estimated: { type: 'boolean', description: 'Set true when the cache split was computed by the sender, not measured from the provider (e.g. Muse: the runtime reports input/output per turn but no cache breakdown, so the repeated prefix is the cache read and the growth since the previous turn is fresh input). Rates stay live either way; the flag labels the split, never the price.' },
   at: { type: 'string', description: 'When the turn ran (ISO 8601). Defaults to now; picks the dated price that applied then.' },
 };
 
@@ -180,6 +182,13 @@ export const TOOLS = [
     annotations: { title: 'Built vs burned', ...READ },
   },
   {
+    name: 'trckr_history',
+    title: 'Spend history (24h, 7d, 30d, 1y)',
+    description: 'List-price spend, what it would cost with no cache, savings, cache rate, tokens (exact vs estimated, confidence), invocations, top machines and models, days covered and missing, for a window. The NouGen fleet reads its committed per-machine dailies; any other account reads its own Trckr turns. A long window on a cold cache returns next_since: call again with the same window to finish it.',
+    inputSchema: { type: 'object', properties: { window: { type: 'string', enum: ['24h', '7d', '30d', '1y'], default: '7d' }, since: { type: 'string', description: 'YYYY-MM-DD, with until, instead of a window' }, until: { type: 'string', description: 'YYYY-MM-DD' } } },
+    annotations: { title: 'Spend history', ...READ },
+  },
+  {
     name: 'trckr_ingest_key',
     title: 'Mint a hook key',
     description: 'Create a key for the per-turn hook (POST /v1/turns). The key is shown once; only its hash is stored. Put it in Keymaker as TRCKR_INGEST_KEY.',
@@ -187,6 +196,12 @@ export const TOOLS = [
     annotations: { title: 'Mint a hook key', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
 ];
+
+// Tools that reach outside a tenant's own ledger (provider page fetches). Only the fleet tenant
+// may call them; open sign-up accounts get read-only pricing plus their own ledger.
+export const FLEET_ONLY = new Set(['trckr_refresh']);
+// Hook keys an open sign-up account may hold. The fleet tenant has no cap.
+export const MAX_TENANT_KEYS = 10;
 
 const ok = (text, structured) => ({ content: [{ type: 'text', text }], structuredContent: structured });
 // " ($X billed, $Y estimated ($lo to $hi))" when part of a total is an estimate; nothing otherwise.
@@ -219,6 +234,7 @@ function turnText(p) {
         ? `${p.turn.model}: unpriced. ${p.reason}`
         : `${p.price.display}: ${usd(p.cost_usd)}${p.status === 'partial' ? ` (no published rate for ${p.unpriced_components.join(', ')})` : ''}`;
   const lines = [head, `Tokens: ${n(t.input)} in, ${n(t.cache_read)} cache read, ${n(t.cache_write_5m + t.cache_write_1h)} cache write, ${n(t.output)} out (${n(p.total_tokens)} total)`];
+  if (p.turn.cache_estimated) lines.push('Cache split estimated, not provider-measured.');
   if (p.cache_hit_rate !== null) lines.push(`Cache hit rate ${(p.cache_hit_rate * 100).toFixed(1)}%${p.cache_savings_usd ? `, saved ${usd(p.cache_savings_usd)}` : ''}`);
   if (p.components && Object.keys(p.components).length)
     lines.push(`Breakdown: ${Object.entries(p.components).map(([k, c]) => `${k} ${usd(c.usd)}`).join(', ')}`);
@@ -232,7 +248,8 @@ function sinceFrom(args, defDays) {
   return days ? new Date(Date.now() - days * 86400000).toISOString() : undefined;
 }
 
-export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
+export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh = true, history = null }) {
+  const tools = fleet ? TOOLS : TOOLS.filter((t) => !FLEET_ONLY.has(t.name));
   const budgets = createBudgets({ store });
   const handlers = {
     async trckr_prices(a) {
@@ -420,14 +437,23 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       const raw = new Uint8Array(32);
       crypto.getRandomValues(raw);
       const key = `trk_${btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
-      await store.createIngestKey(tenant, label, await sha256b64u(key));
-      return ok(`Hook key for ${label} (shown once, store it in Keymaker as TRCKR_INGEST_KEY):\n${key}`, { label, key });
+      const stored = await store.createIngestKey(tenant, label, await sha256b64u(key), fleet ? null : MAX_TENANT_KEYS);
+      if (!stored) return fail(`This account already has ${MAX_TENANT_KEYS} hook keys, the most it can hold.`);
+      return ok(`Hook key for ${label} (shown once, ${fleet ? 'store it in Keymaker as TRCKR_INGEST_KEY' : 'keep it somewhere safe'}):\n${key}`, { label, key });
+    },
+    async trckr_history(a) {
+      const args = { window: a.since || a.until ? a.window : a.window || '7d', since: a.since, until: a.until };
+      // Fleet: the committed dailies (they already hold these machines' Claude Code usage, so Trckr
+      // turns are not added on top). Anyone else: their own Trckr turns, never the fleet's.
+      const h = fleet && history ? await history(args) : await tenantHistory(store, tenant, args);
+      return ok(historyText(h), h);
     },
   };
 
   async function call(name, args) {
     const h = handlers[name];
     if (!h) return null;
+    if (!fleet && FLEET_ONLY.has(name)) return fail(`${name} is limited to the NouGen fleet. Prices refresh on their own every 30 minutes.`);
     try {
       return await h(args || {});
     } catch (err) {
@@ -455,7 +481,7 @@ export function createMcp({ store, tenant, fetchImpl, canRefresh = true }) {
       case 'ping':
         return reply({});
       case 'tools/list':
-        return reply({ tools: TOOLS });
+        return reply({ tools });
       case 'tools/call': {
         const out = await call(msg.params?.name, msg.params?.arguments);
         return out ? reply(out) : error(-32602, `Unknown tool: ${msg.params?.name}`);

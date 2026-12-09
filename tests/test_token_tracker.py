@@ -5,6 +5,7 @@ __name__ == '__main__', so importing does not consume argv) and exercise the
 deterministic pricing logic — no reliance on any user's local logs.
 """
 import importlib.util
+import json
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -102,3 +103,44 @@ def test_audit_rubric_is_ten_points_and_runs():
     assert 0 <= rep["score"] <= 10
     assert all("check" in r and "pass" in r for r in rep["results"])
 
+
+
+def test_antigravity_rpc_asks_about_archived_cascades_and_survives_one_failure(tmp_path, monkeypatch):
+    """Cascades with a transcript on disk are asked over RPC too (not only the loaded ones); a cascade
+    the server answers is counted exact and skipped by the characters/4 fallback; one that errors falls
+    back to the transcript estimate without stopping the rest."""
+    import io
+    from datetime import datetime as _dt
+    brain = tmp_path / "brain"
+    when = "2026-12-01T12:00:00Z"
+    for conv in ("archived-ok", "archived-err"):
+        d = brain / conv / "a" / "b"
+        d.mkdir(parents=True)
+        (d / "transcript.jsonl").write_text(json.dumps({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "x" * 400, "timestamp": when}) + "\n")
+    monkeypatch.setattr(tt, "ANTIGRAVITY_BRAIN_DIRS", [str(brain)])
+    monkeypatch.setattr(tt, "locate_antigravity_rpc", lambda: [(1, "t")])
+    monkeypatch.setattr(tt, "CUTOFF", _dt(2026, 11, 1).astimezone())
+    monkeypatch.setattr(tt, "LIMIT_UPPER", _dt(2026, 12, 31).astimezone())
+
+    class R(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    asked = []
+    def fake(req, context=None, timeout=None):
+        body = json.loads(req.data.decode())
+        if req.full_url.endswith("GetAllCascadeTrajectories"):
+            return R(json.dumps({"trajectorySummaries": {}}).encode())
+        asked.append(body["cascadeId"])
+        if body["cascadeId"] == "archived-err":
+            raise OSError("boom")
+        usage = {"inputTokens": 10, "outputTokens": 5, "cacheReadTokens": 100}
+        return R(json.dumps({"generatorMetadata": [{"chatModel": {"model": "gemini-3-flash-preview", "usage": usage, "chatStartMetadata": {"createdAt": when}}}]}).encode())
+    monkeypatch.setattr(tt.urllib.request, "urlopen", fake)
+
+    by_day, by_model, totals, *_rest = tt.parse_antigravity()
+    assert sorted(asked) == ["archived-err", "archived-ok"]
+    exact = [k for k in by_model if "(estimated)" not in k]
+    est = [k for k in by_model if "(estimated)" in k]
+    assert exact and by_model[exact[0]]["cache_read_input_tokens"] == 100
+    assert est, "the cascade the RPC could not answer still falls back to the transcript estimate"

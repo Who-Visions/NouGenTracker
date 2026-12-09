@@ -138,7 +138,7 @@ export function createBudgets({ store, now = () => new Date().toISOString() }) {
   }
 
   // Model-free watcher (cron): re-check every open budget, then push unsent 'over' alerts.
-  async function watch({ alertUrl, alertToken, fetchImpl = fetch } = {}) {
+  async function watch({ alertUrl, alertToken, alertOwner = null, fetchImpl = fetch } = {}) {
     let checked = 0;
     for (const owner of await store.budgetOwners()) {
       for (const row of await store.listBudgets(owner, { active: true, limit: 500 })) {
@@ -146,7 +146,7 @@ export function createBudgets({ store, now = () => new Date().toISOString() }) {
         checked++;
       }
     }
-    const alerts = await store.pendingBudgetAlerts();
+    const alerts = await store.pendingBudgetAlerts(50, alertOwner);
     let sent = 0;
     if (alertUrl && alerts.length) {
       const body = {

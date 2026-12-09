@@ -9,6 +9,7 @@ import { parseHuggingFace } from '../src/pricing/huggingface.js';
 import { parseMeta } from '../src/pricing/meta.js';
 import { parseOpenAI } from '../src/pricing/openai.js';
 import { parseOpenRouter } from '../src/pricing/openrouter.js';
+import { PARSER_VERSION, sha256Hex } from '../src/pricing/core.js';
 import { refreshAll } from '../src/pricing/pool.js';
 import { clock, fixture, fixtureFetch, freshStore } from './helpers.mjs';
 
@@ -35,15 +36,15 @@ test('meta: escaped RSC chunk, labelled rows and per-token keys read the same ca
   assert.deepEqual(rates(parseMeta(perToken).models[0]), [1.25, 0.15, 4.25]);
 });
 
-test('meta: a live read of the app page replaces the pinned card', async () => {
+test('meta: a live read that prices only Muse Spark is partial and keeps the fuller browser read', async () => {
   const store = freshStore();
   const fetchImpl = async (url) => (url === 'https://dev.meta.ai/models/muse-spark' ? new Response(fixture('meta_muse_spark_app.html')) : new Response('', { status: 404 }));
   const [r] = await refreshAll(store, { only: 'meta', fetchImpl, now: clock('2026-12-08T01:00:00Z') });
   assert.equal(r.ok, true);
-  assert.equal(r.pinned, undefined);
+  assert.equal(r.pinned, true);
   const snap = await store.latestSnapshot('meta');
-  assert.equal(snap.parser.endsWith('+pinned'), false);
-  assert.equal(snap.fetched_at, '2026-12-08T01:00:00.000Z');
+  assert.equal(snap.parser.endsWith('+pinned'), true);
+  assert.equal(snap.source_url, 'https://dev.meta.ai/docs/pricing-rate-limits');
 });
 
 // 2. Gemini: the Jan 1 2027 doubling is two dated bands, picked by the turn's date.
@@ -124,4 +125,28 @@ test('huggingface: inverted rows are accepted with a flag; malformed rows still 
   assert.deepEqual([models[0].bands[0].input, models[0].bands[0].output], [0.34, 0.1]);
   assert.match(models[0].flags[0], /inverted/);
   assert.deepEqual(rejected.map((r) => r.model), ['x/neg:p']);
+});
+
+// 7. A parser fix reaches pools whose provider page bytes did not change: the version bump makes
+// the stored (body hash, parser) pair stale, so the same page is reparsed and the new rows saved.
+test('parser version bump: an unchanged page parsed under the old version is reparsed on refresh', async () => {
+  const store = freshStore();
+  const body = fixture('gemini_pricing.md');
+  const body_sha256 = await sha256Hex(body);
+  const old = 'trckr-parse/1';
+  const fresh = parseGemini(body);
+  // What the old parser stored: the same page, minus the per-unit TTS row it could not read.
+  await store.saveSnapshot({
+    source: 'google', source_url: 'https://ai.google.dev/gemini-api/docs/pricing.md.txt', page_url: 'p',
+    fetched_at: '2026-12-07T01:00:00.000Z', http_status: 200, body_sha256, parser: old,
+    snapshot_id: (await sha256Hex(`google|${body_sha256}|${old}`)).slice(0, 24),
+    models: fresh.models.filter((m) => m.model !== 'gemini-3-8-flash-tts'), rejected: [],
+  });
+  assert.ok(!(await store.latestSnapshot('google')).models.some((m) => m.model === 'gemini-3-8-flash-tts'));
+  const [r] = await refreshAll(store, { only: 'google', fetchImpl: fixtureFetch(), now: clock('2026-12-08T01:00:00Z') });
+  assert.equal(r.changed, true);
+  const latest = await store.latestSnapshot('google');
+  assert.equal(latest.parser, PARSER_VERSION);
+  assert.notEqual(PARSER_VERSION, old);
+  assert.ok(latest.models.some((m) => m.model === 'gemini-3-8-flash-tts'), 'the TTS row the fixed parser reads is now stored');
 });

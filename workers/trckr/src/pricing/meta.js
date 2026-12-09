@@ -1,11 +1,17 @@
-// Meta Model API: Muse Spark. Meta publishes per-model rates on its developer page
-// (developer.meta.ai redirects to https://dev.meta.ai/models/muse-spark), one card per model id:
-// Input, Cached input and Output in USD per 1M tokens. The page carries no cache-write rate, so
-// cache writes stay null (n/a), never guessed.
+// Meta Model API: Muse Wonder, Muse Spark and Muse Ember. Meta publishes the rates on
+// https://dev.meta.ai/docs/pricing-rate-limits (per 1M tokens: Cached input, Input, Output, per
+// model id, Standard and Contributor mode) and one card per model on the models pages. The pages
+// carry no cache-write rate, so cache writes stay null (n/a), never guessed.
 //
-// The bare id "muse-spark" (what the Meta app's own logs report) aliases to the newest standard
-// model on the page, not the "-contributor" one: contributor pricing applies only to traffic Meta
-// may train on, which a lane opts into by naming that id.
+// A card may also carry: a long-context tier ("Over 200K input tokens: ..."), which becomes a second
+// band by prompt size; a free window ("Free from YYYY-MM-DD until YYYY-MM-DD", UTC days, end
+// exclusive), which becomes a $0 band dated ahead of the paid one; and the rate limits (RPM, TPM),
+// kept as notes.
+//
+// The bare family id ("muse-spark", what the Meta app's own logs report; "muse-wonder";
+// "muse-ember") aliases to the newest standard model of that family, never the "-contributor" one:
+// contributor pricing applies only to traffic Meta may train on, which a lane opts into by naming
+// that id.
 import { band, dollars, gateBand, normalizeModel } from './core.js';
 
 const strip = (s) =>
@@ -62,7 +68,18 @@ export function scriptData(html) {
   return parts.join(' ');
 }
 
-const ID = /\b(muse-spark(?:-\d+(?:\.\d+)*)?(?:-contributor)?)\b/gi;
+const ID = /\b(muse-(?:spark|wonder|ember)(?:-\d+(?:\.\d+)*)?(?:-contributor)?)\b/gi;
+const familyOf = (id) => id.match(/^muse-(spark|wonder|ember)/)?.[1] || 'spark';
+const LONG = /\bover\s+200k\s+input\s+tokens\b/i;
+const FREE = /\bfree\s+from\s+(\d{4}-\d{2}-\d{2})\s+until\s+(\d{4}-\d{2}-\d{2})\b/i;
+const LIMITS = /\bRPM\s+([\d,]+|none)\s+TPM\s+([\d,]+|none)/i;
+
+function ratesOf(card) {
+  const cached = rateAfter(card, 'cached input');
+  const input = rateAfter(card.replace(/cached input\s*:?\s*\$\s*[0-9.]+/gi, ' '), 'input');
+  const output = rateAfter(card, 'output');
+  return { input, output, cache_read: cached, cache_write_5m: null, cache_write_1h: null };
+}
 
 // Rate after a label within the card's own text, e.g. "Cached input $0.15".
 function rateAfter(card, label) {
@@ -95,43 +112,67 @@ export function parseMeta(text) {
       }
     }
     const card = body.slice(hits[i].index + raw.length, end);
-    const cached = rateAfter(card, 'cached input');
-    const input = rateAfter(card.replace(/cached input\s*:?\s*\$\s*[0-9.]+/gi, ' '), 'input');
-    const output = rateAfter(card, 'output');
-    if (input === null && output === null) continue; // a mention, not a price card
+    const long = card.match(LONG);
+    const rates = ratesOf(long ? card.slice(0, long.index) : card);
+    if (rates.input === null && rates.output === null) continue; // a mention, not a price card
     seen.add(id);
-    const rates = { input, output, cache_read: cached, cache_write_5m: null, cache_write_1h: null };
     const why = gateBand(rates);
     if (why) {
       rejected.push({ model: id, reason: why });
       continue;
     }
+    const bands = [];
+    const free = card.match(FREE);
+    if (free) bands.push(band({ input: 0, output: 0, cache_read: 0, cache_write_5m: null, cache_write_1h: null }, { valid_from: free[1], valid_until: free[2] }));
+    if (long) {
+      const over = ratesOf(card.slice(long.index + long[0].length));
+      const whyOver = gateBand(over);
+      if (whyOver) {
+        rejected.push({ model: id, reason: `long-context tier: ${whyOver}` });
+        continue;
+      }
+      bands.push(band(rates, { max_prompt_tokens: 200_000 }), band(over, { min_prompt_tokens: 200_001 }));
+    } else bands.push(band(rates));
+    const lim = card.match(LIMITS);
     const contributor = id.endsWith('-contributor');
     models.push({
       provider: 'meta',
       model: id,
-      display: raw.replace(/^muse-spark/i, 'Muse Spark').replace(/-contributor$/i, ' (contributor)').replace(/-(\d)/, ' $1'),
-      notes: contributor ? 'contributor tier: traffic may be used to improve Meta products' : null,
+      display: raw.replace(/^muse-(spark|wonder|ember)/i, (_, f) => `Muse ${f[0].toUpperCase()}${f.slice(1).toLowerCase()}`).replace(/-contributor$/i, ' (contributor)').replace(/-(\d)/, ' $1'),
+      notes: [
+        contributor ? 'contributor tier: traffic may be used to improve Meta products' : null,
+        lim ? `rate limits per team: ${lim[1]} RPM, ${lim[2]} TPM` : null,
+      ].filter(Boolean).join('; ') || null,
       aliases: [],
-      bands: [band(rates)],
+      bands,
     });
   }
-  const standard = models.filter((m) => !m.model.endsWith('-contributor'));
-  if (standard.length) {
+  for (const fam of ['spark', 'wonder', 'ember']) {
+    const standard = models.filter((m) => familyOf(m.model) === fam && !m.model.endsWith('-contributor'));
+    if (!standard.length) continue;
     const top = standard.reduce((a, b) => (newer(versionOf(b.model), versionOf(a.model)) ? b : a));
-    if (top.model !== 'muse-spark') top.aliases.push('muse-spark', 'meta/muse-spark');
+    if (top.model !== `muse-${fam}`) top.aliases.push(`muse-${fam}`, `meta/muse-${fam}`);
   }
   return { models, rejected };
 }
 
-// The page renders its cards client side for some readers, so a plain fetch can come back with
-// no rows. Until it does, Trckr serves Meta's own card as last read by a browser, pinned with that
-// read's date and URL. Same text + same parser = same snapshot id, so this never re-dates itself.
+// The page renders client side, so a plain fetch comes back with no rows. Until it does, Trckr
+// serves Meta's own table as last read by a browser, pinned with that read's date and URL. Same
+// text + same parser = same snapshot id, so this never re-dates itself.
+// Read in a browser Dec 8 2026, 6:31 PM EST, from https://dev.meta.ai/docs/pricing-rate-limits.
+// Muse Ember 1.1 is free Dec 8 to 11:59 PM Pacific Dec 15 2026; as UTC days that is 2026-12-08
+// until 2026-12-16 (its last 8 hours, Dec 16 UTC morning, bill at the paid rate).
 export const META_PINNED = {
-  page_url: 'https://dev.meta.ai/models/muse-spark',
-  read_at: '2026-12-04T22:00:00.000Z',
+  page_url: 'https://dev.meta.ai/docs/pricing-rate-limits',
+  read_at: '2026-12-08T23:31:00.000Z',
   text: [
-    'muse-spark-1.3 Not used to improve our products. Context window 1M. Input $1.25 Cached input $0.15 Output $4.25',
-    'muse-spark-1.3-contributor Used to improve our products. Context window 1M. Input $0.10 Cached input $0.002 Output $0.20',
+    'muse-wonder-1.0 Standard mode. Input $4.00 Cached input $0.20 Output $20.00 RPM 3,000 TPM 4,000,000',
+    'muse-spark-1.3 Standard mode. Input $1.25 Cached input $0.15 Output $4.25 RPM 3,000 TPM 4,000,000',
+    'muse-spark-1.2 Standard mode. Input $1.25 Cached input $0.15 Output $4.25 RPM 3,000 TPM 4,000,000',
+    'muse-spark-1.1 Standard mode. Input $1.25 Cached input $0.15 Output $4.25 RPM 3,000 TPM 4,000,000',
+    'muse-spark-1.3-contributor Contributor mode. Input $0.10 Cached input $0.002 Output $0.20 RPM 150 TPM 3,000,000',
+    'muse-spark-1.2-contributor Contributor mode. Input $0.10 Cached input $0.002 Output $0.20 RPM 150 TPM 3,000,000',
+    'muse-ember-1.1 Standard mode. Free from 2026-12-08 until 2026-12-16. Input $0.07 Cached input $0.002 Output $0.35 RPM 150 TPM 3,000,000',
+    'muse-ember-1.0 Standard mode. Up to 200K input tokens: Input $0.10 Cached input $0.004 Output $0.50 Over 200K input tokens: Input $0.30 Cached input $0.012 Output $1.50 RPM 3,000 TPM 4,000,000',
   ].join('\n'),
 };

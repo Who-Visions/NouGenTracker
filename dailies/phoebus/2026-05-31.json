@@ -3,16 +3,16 @@
   "date": "2026-05-31",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 101526556,
-    "input_tokens": 84274,
-    "output_tokens": 52402,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 0,
-    "input_tokens": 0,
-    "output_tokens": 0,
+    "cache_read": 16088720,
+    "input_tokens": 5217194,
+    "output_tokens": 109928,
     "reasoning": 0
   },
   "generated_at": "2026-09-23T11:51:00-04:00",
@@ -20,32 +20,18 @@
   "invocations": 248,
   "machine": "phoebus",
   "models": {
-    "claude-opus-4-6-thinking (estimated)": {
+    "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 4572781,
-      "input_tokens": 7295,
-      "output_tokens": 5014,
+      "cache_read": 774192,
+      "input_tokens": 77553,
+      "output_tokens": 9274,
       "reasoning": 0
     },
-    "gemini-3.5-flash-high (estimated)": {
+    "gemini-3.5-flash": {
       "cache_creation": 0,
-      "cache_read": 54309241,
-      "input_tokens": 39797,
-      "output_tokens": 20793,
-      "reasoning": 0
-    },
-    "gemini-3.5-flash-low (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 1810815,
-      "input_tokens": 688,
-      "output_tokens": 2232,
-      "reasoning": 0
-    },
-    "gemini-3.5-flash-medium (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 40833719,
-      "input_tokens": 36494,
-      "output_tokens": 24363,
+      "cache_read": 15314528,
+      "input_tokens": 5139641,
+      "output_tokens": 100654,
       "reasoning": 0
     }
   },

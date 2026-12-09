@@ -160,14 +160,16 @@ export function createStore(db) {
       const upsert = db.prepare(
         `INSERT INTO turns (id, owner, lane, session_id, request_id, client, provider, model, at,
            input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
+           cache_estimated,
            status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at, plan,
            accounting, unknown_json, cost_low_nano, cost_high_nano, receipt_id, reconciled_request_id, reconciled_lane)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            session_id = excluded.session_id, client = excluded.client, provider = excluded.provider, model = excluded.model, at = excluded.at,
            input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, cache_read_tokens = excluded.cache_read_tokens,
            cache_write_5m_tokens = excluded.cache_write_5m_tokens, cache_write_1h_tokens = excluded.cache_write_1h_tokens,
-           reasoning_tokens = excluded.reasoning_tokens, status = excluded.status, cost_nano = excluded.cost_nano,
+           reasoning_tokens = excluded.reasoning_tokens, cache_estimated = excluded.cache_estimated,
+           status = excluded.status, cost_nano = excluded.cost_nano,
            savings_nano = excluded.savings_nano, snapshot_id = excluded.snapshot_id, source_url = excluded.source_url,
            price_fetched_at = excluded.price_fetched_at, band_json = excluded.band_json, reason = excluded.reason,
            received_at = excluded.received_at, plan = excluded.plan,
@@ -186,6 +188,7 @@ export function createStore(db) {
         id, owner, meta.lane, meta.session_id || null, rowRequestId, meta.client || null,
         p.price?.provider || t.provider || null, t.model, t.at,
         t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_5m_tokens, t.cache_write_1h_tokens, t.reasoning_tokens,
+        t.cache_estimated ? 1 : 0,
         p.status, cost, p.cache_savings_usd ? Math.round(p.cache_savings_usd * 1e9) : 0,
         p.price?.ref?.snapshot_id || null, p.price?.ref?.source_url || null, p.price?.ref?.fetched_at || null,
         p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(), t.plan || null,
@@ -422,11 +425,11 @@ export function createStore(db) {
       return (await all("SELECT DISTINCT owner FROM budgets WHERE state != 'closed'")).map((r) => r.owner);
     },
 
-    async pendingBudgetAlerts(limit = 50) {
+    async pendingBudgetAlerts(limit = 50, owner = null) {
       return all(
         `SELECT e.*, b.label, b.stop_rule FROM budget_events e LEFT JOIN budgets b ON b.owner = e.owner AND b.session_id = e.session_id
-          WHERE e.kind = 'over' AND e.notified_at IS NULL ORDER BY e.id LIMIT ?`,
-        limit,
+          WHERE e.kind = 'over' AND e.notified_at IS NULL${owner ? ' AND e.owner = ?' : ''} ORDER BY e.id LIMIT ?`,
+        ...(owner ? [owner, limit] : [limit]),
       );
     },
 
@@ -465,8 +468,19 @@ export function createStore(db) {
       return out;
     },
 
-    async createIngestKey(owner, label, keyHash) {
-      await run('INSERT INTO ingest_keys (key_hash, owner, label, created_at) VALUES (?, ?, ?, ?)', keyHash, owner, label, new Date().toISOString());
+    // With max set, the count check and the insert are one statement, so concurrent calls
+    // cannot push an account past its cap. Returns true when the key was stored.
+    async createIngestKey(owner, label, keyHash, max = null) {
+      if (max === null) {
+        await run('INSERT INTO ingest_keys (key_hash, owner, label, created_at) VALUES (?, ?, ?, ?)', keyHash, owner, label, new Date().toISOString());
+        return true;
+      }
+      const r = await run(
+        `INSERT INTO ingest_keys (key_hash, owner, label, created_at)
+           SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM ingest_keys WHERE owner = ?) < ?`,
+        keyHash, owner, label, new Date().toISOString(), owner, max,
+      );
+      return Number(r?.meta?.changes ?? r?.changes ?? 0) > 0;
     },
     async ingestOwner(keyHash) {
       const r = await first('SELECT owner, label FROM ingest_keys WHERE key_hash = ?', keyHash);

@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-05-22",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 483690703,
-    "input_tokens": 1322001,
-    "output_tokens": 491285,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 1977344,
-    "input_tokens": 184771,
-    "output_tokens": 8787,
+    "cache_read": 163682167,
+    "input_tokens": 39804699,
+    "output_tokens": 1462022,
     "reasoning": 7504
   },
   "generated_at": "2026-08-28T18:36:21-04:00",
@@ -20,39 +20,60 @@
   "invocations": 2783,
   "machine": "blade1tb",
   "models": {
-    "claude-opus-4-6-thinking (estimated)": {
+    "antigravity-model-1050": {
       "cache_creation": 0,
-      "cache_read": 3111521,
-      "input_tokens": 14368,
-      "output_tokens": 4365,
+      "cache_read": 0,
+      "input_tokens": 2936,
+      "output_tokens": 145,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "antigravity-model-330": {
       "cache_creation": 0,
-      "cache_read": 28389945,
-      "input_tokens": 255471,
-      "output_tokens": 99698,
+      "cache_read": 0,
+      "input_tokens": 350187,
+      "output_tokens": 8439,
       "reasoning": 0
     },
-    "gemini-3.1-pro-high (estimated)": {
+    "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 27209,
-      "input_tokens": 11906,
-      "output_tokens": 1054,
+      "cache_read": 994346,
+      "input_tokens": 219365,
+      "output_tokens": 8454,
       "reasoning": 0
     },
-    "gemini-3.5-flash (estimated)": {
+    "claude-sonnet-4-6": {
       "cache_creation": 0,
-      "cache_read": 131433577,
-      "input_tokens": 236603,
-      "output_tokens": 93275,
+      "cache_read": 291347,
+      "input_tokens": 92286,
+      "output_tokens": 4875,
       "reasoning": 0
     },
-    "gemini-3.5-flash-high (estimated)": {
+    "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 320728451,
-      "input_tokens": 803653,
-      "output_tokens": 292893,
+      "cache_read": 96417361,
+      "input_tokens": 15016544,
+      "output_tokens": 772341,
+      "reasoning": 0
+    },
+    "gemini-3-flash-b": {
+      "cache_creation": 0,
+      "cache_read": 17490173,
+      "input_tokens": 2825428,
+      "output_tokens": 145061,
+      "reasoning": 0
+    },
+    "gemini-3.5-flash": {
+      "cache_creation": 0,
+      "cache_read": 46403341,
+      "input_tokens": 21054725,
+      "output_tokens": 511449,
+      "reasoning": 0
+    },
+    "gemini-pro-default": {
+      "cache_creation": 0,
+      "cache_read": 108255,
+      "input_tokens": 58457,
+      "output_tokens": 2471,
       "reasoning": 0
     },
     "gpt-5.5": {
@@ -158,11 +179,11 @@
     "067cb680407a30ca"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 483690703,
-      "input_tokens": 1322001,
-      "output_tokens": 491285,
+      "cache_read": 161704823,
+      "input_tokens": 39619928,
+      "output_tokens": 1453235,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -175,9 +196,9 @@
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 485668047,
-    "input_tokens": 1506772,
-    "output_tokens": 500072,
+    "cache_read": 163682167,
+    "input_tokens": 39804699,
+    "output_tokens": 1462022,
     "reasoning": 7504
   }
 }

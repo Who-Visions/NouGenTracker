@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-08-23",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 34825938,
-    "input_tokens": 219219,
-    "output_tokens": 62709,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 3104793,
-    "cache_read": 115895231,
-    "input_tokens": 120665,
-    "output_tokens": 427605,
+    "cache_read": 127443555,
+    "input_tokens": 1197978,
+    "output_tokens": 467506,
     "reasoning": 829
   },
   "generated_at": "2026-08-28T18:36:22-04:00",
@@ -34,18 +34,18 @@
       "output_tokens": 53487,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.7-flash": {
       "cache_creation": 0,
-      "cache_read": 32720129,
-      "input_tokens": 185612,
-      "output_tokens": 48283,
+      "cache_read": 4772091,
+      "input_tokens": 289612,
+      "output_tokens": 11235,
       "reasoning": 0
     },
-    "gemini-3.1-pro-high (estimated)": {
+    "gemini-pro-default": {
       "cache_creation": 0,
-      "cache_read": 2105809,
-      "input_tokens": 33607,
-      "output_tokens": 14426,
+      "cache_read": 6776233,
+      "input_tokens": 787701,
+      "output_tokens": 28666,
       "reasoning": 0
     },
     "gpt-5.6-sol": {
@@ -145,11 +145,11 @@
     "11dec4f0ec3013f4"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 34825938,
-      "input_tokens": 219219,
-      "output_tokens": 62709,
+      "cache_read": 11548324,
+      "input_tokens": 1077313,
+      "output_tokens": 39901,
       "reasoning": 0
     },
     "Claude Code": {
@@ -169,9 +169,9 @@
   },
   "totals": {
     "cache_creation": 3104793,
-    "cache_read": 150721169,
-    "input_tokens": 339884,
-    "output_tokens": 490314,
+    "cache_read": 127443555,
+    "input_tokens": 1197978,
+    "output_tokens": 467506,
     "reasoning": 829
   }
 }

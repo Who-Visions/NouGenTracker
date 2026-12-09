@@ -129,7 +129,7 @@ async function account(force = false) {
 
 async function disconnect() {
   await chrome.storage.session.remove(['trckr_access', 'trckr_expires']);
-  await chrome.storage.local.remove(['trckr_refresh', 'trckr_snapshot']);
+  await chrome.storage.local.remove(['trckr_refresh', 'trckr_snapshot', 'trckr_history_24h', 'trckr_history_7d', 'trckr_history_30d', 'trckr_history_1y']);
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
@@ -142,6 +142,26 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     }
     if (msg.type === 'account') return reply(await account(!!msg.force));
     if (msg.type === 'connect') { try { return reply(await connect()); } catch (e) { return reply({ connected: false, error: String(e.message || e).slice(0, 120) }); } }
+    if (msg.type === 'hookKey') {
+      try {
+        const token = await accessToken();
+        if (!token) return reply({ error: 'Connect Trckr first.' });
+        return reply(await A.hookKey(TRCKR, token, A.browserName(), fetch));
+      } catch (e) { return reply({ error: String(e.message || e).slice(0, 120) }); }
+    }
+    if (msg.type === 'history') {
+      try {
+        const w = A.HISTORY_WINDOWS.includes(msg.window) ? msg.window : '24h';
+        const keyName = `trckr_history_${w}`;
+        const kept = (await chrome.storage.local.get(keyName))[keyName];
+        if (!msg.force && kept && !kept.next_since && Date.now() - kept.read_at < 300000) return reply({ history: kept });
+        const token = await accessToken();
+        if (!token) return reply({ error: 'Connect Trckr first.' });
+        const h = await A.history(TRCKR, token, w, fetch);
+        await chrome.storage.local.set({ [keyName]: { ...h, read_at: Date.now() } });
+        return reply({ history: h });
+      } catch (e) { return reply({ error: String(e.message || e).slice(0, 120) }); }
+    }
     if (msg.type === 'disconnect') { await disconnect(); return reply({ connected: false }); }
     if (msg.type === 'clear') { await chrome.storage.local.remove('ledger'); await dropSeen(); return reply({ ok: true }); }
     reply(null);

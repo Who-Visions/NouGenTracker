@@ -4,7 +4,9 @@
 // invents a rate: a field the page does not publish stays null, and a model the parsers
 // cannot read is reported as unknown. That rule is the whole product.
 
-export const PARSER_VERSION = 'trckr-parse/1';
+// Bump whenever a parser change alters what an unchanged page yields: refreshAll keeps the stored
+// snapshot as-is while (body hash, parser version) match, so fixed rows never land without a bump.
+export const PARSER_VERSION = 'trckr-parse/2';
 
 // USD per 1M tokens fields a band may carry. A field absent from the provider's page is null.
 export const RATE_FIELDS = ['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h'];

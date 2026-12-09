@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-06-28",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 3251272,
-    "input_tokens": 41547,
-    "output_tokens": 17504,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 1458304,
-    "input_tokens": 149401,
-    "output_tokens": 7339,
+    "cache_read": 12465477,
+    "input_tokens": 3623133,
+    "output_tokens": 54020,
     "reasoning": 6188
   },
   "generated_at": "2026-08-28T18:36:21-04:00",
@@ -20,11 +20,11 @@
   "invocations": 138,
   "machine": "blade1tb",
   "models": {
-    "gemini-3.5-flash-high (estimated)": {
+    "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 3251272,
-      "input_tokens": 41547,
-      "output_tokens": 17504,
+      "cache_read": 11007173,
+      "input_tokens": 3473732,
+      "output_tokens": 46681,
       "reasoning": 0
     },
     "gpt-5.5": {
@@ -130,11 +130,11 @@
     "64615f46f1603a3f"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 3251272,
-      "input_tokens": 41547,
-      "output_tokens": 17504,
+      "cache_read": 11007173,
+      "input_tokens": 3473732,
+      "output_tokens": 46681,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -147,9 +147,9 @@
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 4709576,
-    "input_tokens": 190948,
-    "output_tokens": 24843,
+    "cache_read": 12465477,
+    "input_tokens": 3623133,
+    "output_tokens": 54020,
     "reasoning": 6188
   }
 }

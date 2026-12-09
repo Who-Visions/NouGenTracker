@@ -29,7 +29,7 @@ test('meta parser reads each Muse Spark card: input, cached input, output; no ca
 
 test('a page with no price cards yields no rows (so the pool falls back, never guesses)', () => {
   assert.equal(parseMeta('<html><div id="root"></div><script>render("muse-spark")</script></html>').models.length, 0);
-  assert.equal(parseMeta(META_PINNED.text).models.length, 2);
+  assert.equal(parseMeta(META_PINNED.text).models.length, 8);
 });
 
 async function loaded(fetchImpl = async () => new Response('', { status: 404 })) {
@@ -45,7 +45,7 @@ test('muse-spark turn is priced from the Meta card with provenance', async () =>
   // 100k*$1.25 + 900k*$0.15 + 20k*$4.25 per 1M = 0.125 + 0.135 + 0.085
   assert.equal(p.cost_usd, 0.345);
   assert.equal(p.price.provider, 'meta');
-  assert.equal(p.price.ref.source_url, 'https://dev.meta.ai/models/muse-spark');
+  assert.equal(p.price.ref.source_url, 'https://dev.meta.ai/docs/pricing-rate-limits');
   assert.equal(p.price.ref.parser.endsWith('+pinned'), true);
 });
 
@@ -76,13 +76,14 @@ test('a 0-token turn is flagged no_tokens, never stored as a priced $0', async (
 test('a live read of the Meta page wins, and a later failed fetch does not swap the pinned card back in', async () => {
   const store = freshStore();
   const now = clock('2026-12-05T10:00:00Z');
-  const live = await refreshAll(store, { only: 'meta', fetchImpl: async () => new Response(PAGE, { status: 200 }), now });
+  const full = `<html><body>${META_PINNED.text.split('\n').map((l) => `<div class="card">${l}</div>`).join('')}</body></html>`;
+  const live = await refreshAll(store, { only: 'meta', fetchImpl: async () => new Response(full, { status: 200 }), now });
   assert.equal(live[0].pinned, undefined);
   now.set('2026-12-05T11:00:00Z');
   const later = await refreshAll(store, { only: 'meta', fetchImpl: async () => new Response('', { status: 503 }), now });
   assert.equal(later[0].live_read_failed, true);
   const snap = await store.latestSnapshot('meta');
-  assert.equal(snap.source_url, 'https://dev.meta.ai/models/muse-spark');
+  assert.equal(snap.source_url, 'https://dev.meta.ai/docs/pricing-rate-limits');
   assert.equal(snap.parser.endsWith('+pinned'), false);
 });
 
@@ -93,4 +94,32 @@ test('the hyphenated meta-muse-spark spelling prices like muse-spark', async () 
     assert.equal(p.status, 'priced', model);
     assert.equal(p.cost_usd, 1.25, model);
   }
+});
+
+test('the pricing page read: Wonder, Spark 1.1 to 1.3, both contributor ids, Ember tiers, free window, limits', async () => {
+  const { models, rejected } = parseMeta(META_PINNED.text);
+  assert.deepEqual(rejected, []);
+  const by = Object.fromEntries(models.map((m) => [m.model, m]));
+  const r = (id, i = 0) => [by[id].bands[i].input, by[id].bands[i].cache_read, by[id].bands[i].output];
+  assert.deepEqual(r('muse-wonder-1-0'), [4, 0.2, 20]);
+  for (const v of ['1-3', '1-2', '1-1']) assert.deepEqual(r(`muse-spark-${v}`), [1.25, 0.15, 4.25]);
+  for (const v of ['1-3', '1-2']) assert.deepEqual(r(`muse-spark-${v}-contributor`), [0.1, 0.002, 0.2]);
+  assert.deepEqual(r('muse-ember-1-0', 0), [0.1, 0.004, 0.5]);
+  assert.deepEqual(r('muse-ember-1-0', 1), [0.3, 0.012, 1.5]);
+  assert.equal(by['muse-ember-1-0'].bands[0].max_prompt_tokens, 200000);
+  assert.equal(by['muse-ember-1-0'].bands[1].min_prompt_tokens, 200001);
+  assert.deepEqual(r('muse-ember-1-1', 0), [0, 0, 0]);
+  assert.deepEqual(r('muse-ember-1-1', 1), [0.07, 0.002, 0.35]);
+  assert.ok(by['muse-spark-1-3'].aliases.includes('muse-spark'));
+  assert.ok(by['muse-wonder-1-0'].aliases.includes('muse-wonder'));
+  assert.ok(by['muse-ember-1-1'].aliases.includes('muse-ember'));
+  assert.match(by['muse-spark-1-3-contributor'].notes, /150 RPM, 3,000,000 TPM/);
+
+  const store = await loaded();
+  const price = (t) => priceTurn(store, { output_tokens: 1_000_000, input_tokens: 1_000_000, ...t });
+  assert.equal((await price({ model: 'muse-ember-1.1', at: '2026-12-10T12:00:00Z' })).cost_usd, 0);
+  assert.equal((await price({ model: 'muse-ember-1.1', at: '2026-12-16T12:00:00Z' })).cost_usd, 0.42);
+  assert.equal((await price({ model: 'muse-ember-1.0', at: '2026-12-10T12:00:00Z', input_tokens: 150_000 })).cost_usd, 0.515);
+  assert.equal((await price({ model: 'muse-ember-1.0', at: '2026-12-10T12:00:00Z', input_tokens: 300_000 })).cost_usd, 1.59);
+  assert.equal((await price({ model: 'muse-wonder', at: '2026-12-10T12:00:00Z' })).cost_usd, 24);
 });

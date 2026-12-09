@@ -33,10 +33,36 @@
     ? '<h2 style="margin-top:8px">Built vs burned</h2><table>' + rows.map((x) => `<tr><td title="${esc(x.session_id)}">${esc(x.line)}</td></tr>`).join('') + '</table>'
     : '');
 
+  // History tabs: 24h comes with the account snapshot, the others load when picked.
+  const A = self.NouGenTrckrAccount;
+  let histWindow = '24h';
+  const histTabs = () => '<div class="tabs" role="tablist">' + A.HISTORY_WINDOWS.map((w) => `<button role="tab" data-w="${w}" aria-selected="${w === histWindow}">${w}</button>`).join('') + '</div><div id="hist"></div>';
+  function drawHistory(h, err) {
+    const box = $('hist');
+    if (!box) return;
+    if (err) { box.innerHTML = `<div class="bad">${esc(err)}</div>`; return; }
+    const v = A.historyView(h);
+    if (!v) { box.innerHTML = '<div class="muted">Loading...</div>'; return; }
+    const tone = (t) => (t.rate !== undefined ? T.cacheTone(t.rate) : t.tone || '');
+    const rows = (list, f) => (list.length ? '<table>' + list.map(f).join('') + '</table>' : '');
+    box.innerHTML = '<div class="tiles">' + v.tiles.map((t) => `<div class="tile"><span>${esc(t.label)}</span><b class="${tone(t)}">${esc(t.value)}</b>${t.sub ? `<span>${esc(t.sub)}</span>` : ''}</div>`).join('') + '</div>'
+      + (v.breakdown.length ? '<table class="breakdown"><tr><td class="muted">Every number</td><td class="muted">Tokens</td><td class="muted">Dollars</td></tr>' + v.breakdown.map((r) => `<tr><td>${r.strong ? `<b>${esc(r.label)}</b>` : esc(r.label)}</td><td>${esc(r.tokens)}</td><td class="${r.tone || ''}">${esc(r.usd)}</td></tr>`).join('') + '</table>' : '')
+      + rows(v.machines, (m) => `<tr><td>${esc(m.name)}</td><td class="gold">${esc(m.cost)}</td><td>${m.days} days</td><td class="${m.missing ? 'warn' : 'muted'}">${m.missing} missing</td></tr>`)
+      + rows(v.models, (m) => `<tr><td>${esc(m.name)}</td><td class="gold">${esc(m.cost)}</td></tr>`)
+      + v.small.map((x) => `<div class="small">${esc(x)}</div>`).join('');
+  }
+  async function pickWindow(w) {
+    histWindow = w;
+    for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.w === w));
+    drawHistory(null);
+    const r = await send({ type: 'history', window: w });
+    if (histWindow === w) drawHistory(r && r.history, r && r.error);
+  }
+
   function drawAccount(a) {
     $('acctErr').textContent = a && a.error ? a.error : '';
     if (!a || !a.connected || !a.snapshot) {
-      if (a && a.connected === false) $('acctBody').innerHTML = '<button id="connect">Connect Trckr</button> <span class="muted">Sign in with Google to see your live spend, cache rate and budgets from trckr.nougenai.com.</span>';
+      if (a && a.connected === false) $('acctBody').innerHTML = '<button id="connect">Connect Trckr</button> <span class="muted">Works with any Google account. See what your AI burns, per turn, session and day.</span>';
       const c = $('connect'); if (c) c.addEventListener('click', connect);
       return;
     }
@@ -50,10 +76,30 @@
       <div class="tile"><span>Today (Eastern)</span><b class="${T.spendTone(s.today.cost_usd, yesterday) || 'gold'}">${P.fmtUsd(s.today.cost_usd || 0)}</b><span>${todaySplit(s.today)}</span></div>
       <div class="tile"><span>Cache rate today</span><b class="${T.cacheTone(s.today.cache_rate)}">${pct(s.today.cache_rate)}</b><span>saved ${P.fmtUsd(s.today.saved || 0)}</span></div>
       <div class="tile"><span>Last 7 days</span><b class="gold">${P.fmtUsd(s.week.cost_usd || 0)}</b><span>cache ${pct(s.week.cache_rate)}</span></div>
-    </div>${models}${builtRow(s.built_burned)}<h2 style="margin-top:8px">Budgets${s.budgets_over ? ` <span class="bad">${s.budgets_over} over</span>` : ''}</h2>${bud}
-    <div style="margin-top:6px"><button id="refreshAcct">Refresh</button> <button id="disconnect">Disconnect</button></div>`;
+    </div>${histTabs()}${models}${builtRow(s.built_burned)}<h2 style="margin-top:8px">Budgets${s.budgets_over ? ` <span class="bad">${s.budgets_over} over</span>` : ''}</h2>${bud}
+    <div style="margin-top:6px"><button id="refreshAcct">Refresh</button> <button id="hookKey" title="A key for your own agents and scripts to send their turns to Trckr">Get a hook key</button> <button id="disconnect">Disconnect</button></div><div id="keyOut"></div>`;
     $('refreshAcct').addEventListener('click', async () => drawAccount(await send({ type: 'account', force: true })));
     $('disconnect').addEventListener('click', async () => drawAccount(await send({ type: 'disconnect' })));
+    $('hookKey').addEventListener('click', getHookKey);
+    for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => pickWindow(b.dataset.w));
+    const kept = s.history && s.history[histWindow];
+    if (kept) drawHistory(kept); else pickWindow(histWindow);
+  }
+
+  // Mint a hook key, show it once with a copy button, and keep it in Settings for Sync.
+  async function getHookKey() {
+    const btn = $('hookKey');
+    btn.disabled = true;
+    const r = await send({ type: 'hookKey' });
+    btn.disabled = false;
+    if (!r || r.error || !r.key) { $('acctErr').textContent = (r && r.error) || 'Could not get a key.'; return; }
+    $('acctErr').textContent = '';
+    $('keyOut').innerHTML = `<div class="keybox"><b>Your hook key</b> <span class="muted">(shown once, copy it now)</span><code id="keyText">${esc(r.key)}</code><button id="copyKey">Copy</button> <span class="muted" id="keyNote">Also saved in Settings below.</span></div>`;
+    $('copyKey').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(r.key); $('copyKey').textContent = 'Copied'; } catch (_) { $('keyNote').textContent = 'Select the key and copy it by hand.'; }
+    });
+    $('key').value = r.key;
+    await save();
   }
 
   async function connect() {

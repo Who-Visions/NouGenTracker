@@ -43,7 +43,7 @@ test('a model missing from the page read at the turn is priced from the later re
 test('a model dropped from the page before the turn bills at its last published rate', async () => {
   const store = freshStore();
   const band = { min_prompt_tokens: null, max_prompt_tokens: null, valid_from: null, valid_until: null, input: 0.3, output: 2.5, cache_read: null, cache_write_5m: null, cache_write_1h: null };
-  const base = { source: 'google', source_url: 'u', page_url: 'p', http_status: 200, body_sha256: 'x', parser: 'trckr-parse/1', rejected: [] };
+  const base = { source: 'google', source_url: 'u', page_url: 'p', http_status: 200, body_sha256: 'x', parser: 'trckr-parse/2', rejected: [] };
   await store.saveSnapshot({ ...base, snapshot_id: 'old', fetched_at: '2026-11-24T00:00:00.000Z', models: [{ provider: 'google', model: 'gemini-2-5-flash', display: 'Gemini 2.5 Flash', bands: [band] }] });
   await store.saveSnapshot({ ...base, snapshot_id: 'new', fetched_at: '2026-12-02T00:00:00.000Z', models: [{ provider: 'google', model: 'gemini-2-5-flash-lite', display: 'Lite', bands: [band] }] });
   const p = await priceTurn(store, { provider: 'google', model: 'gemini-2.5-flash', at: '2026-12-04T00:00:00Z', input_tokens: 1_000_000, output_tokens: 0 });
@@ -128,6 +128,23 @@ test('an unreadable turn time is a clear error, not a RangeError, and one bad tu
   assert.ok(normalizeTurn({ model: 'm' }).at);
 });
 
+test('cache_estimated: a sender-computed split is kept and priced the same, never implied', async () => {
+  const { normalizeTurn } = await import('../src/engine.js');
+  assert.equal(normalizeTurn({ model: 'm' }).cache_estimated, false);
+  assert.equal(normalizeTurn({ model: 'm', cache_estimated: true }).cache_estimated, true);
+  assert.equal(normalizeTurn({ model: 'm', cache_estimated: 1 }).cache_estimated, true, 'D1 integer form survives re-price');
+  assert.equal(normalizeTurn({ model: 'm', cache_estimated: 0 }).cache_estimated, false);
+  const store = await loaded();
+  const p = await priceTurn(store, {
+    provider: 'anthropic', model: 'claude-opus-5-5[1m]', at: '2026-11-24T04:00:00Z',
+    input_tokens: 1000, cache_read_tokens: 50_000, cache_write_5m_tokens: 2000, output_tokens: 800,
+    cache_estimated: true,
+  });
+  assert.equal(p.status, 'priced');
+  assert.equal(p.cost_usd, 0.04, 'same price as a measured split: the flag labels the split, never the rate');
+  assert.equal(p.turn.cache_estimated, true);
+});
+
 test('a reasoning-effort suffix prices at the base model, and an unknown model still stays unpriced', async () => {
   const store = await loaded();
   const base = { provider: 'google', at: '2026-11-24T04:00:00Z', input_tokens: 1000, output_tokens: 1000 };
@@ -147,4 +164,5 @@ test('an id logged without ":free" resolves to the free listing only when no pai
   assert.equal(findModel({ models: [free, paid] }, 'nvidia/nemotron-x'), paid);
   const otherPaid = { model: 'nvidia/nemotron-x:nitro', bands: [] };
   assert.equal(findModel({ models: [free, otherPaid] }, 'nvidia/nemotron-x'), null);
+
 });
