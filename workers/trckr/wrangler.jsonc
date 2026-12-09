@@ -24,7 +24,7 @@
   ],
   "vars": {
     "PUBLIC_BASE_URL": "https://trckr.nougenai.com",
-    "TRCKR_ALLOWED_EMAILS": "whoentertains@gmail.com,dave@whovisions.com,superdavewho@gmail.com,contact@whovisions.com",
+    "TRCKR_ALLOWED_EMAILS": "whoentertains@gmail.com,dave@whovisions.com,superdavewho@gmail.com,contact@whovisions.com,syntvxbytez@gmail.com",
     "TRCKR_TENANT": "nougen",
     // "on" lets any verified Google account sign in, each on a tenant of its own (u_ + 16 chars of
     // the email's sha256); allowlisted accounts stay on TRCKR_TENANT. Optional TRCKR_EXTENSION_URL
