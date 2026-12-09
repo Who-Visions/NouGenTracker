@@ -29,8 +29,13 @@ export function splitMuse(t, prevPrompt) {
 
 export async function estimateMuseCache(store, owner, t) {
   if (!needsMuseSplit(t)) return t;
-  const at = t.at ? new Date(t.at).toISOString() : new Date().toISOString();
-  const rows = await store.listTurns(owner, { session_id: String(t.session_id).slice(0, 200), until: at, limit: 5 });
+  const session_id = String(t.session_id).slice(0, 200);
+  // A replay of a stored turn keeps the stored turn's time, so later turns never become its
+  // predecessor (an undated retry would otherwise re-split against the newest turn).
+  const stored = t.request_id ? (await store.listTurns(owner, { session_id, limit: 500 })).find((r) => r.request_id === t.request_id) : null;
+  const parsed = t.at ? new Date(t.at) : null;
+  const at = stored?.at || (parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : new Date().toISOString());
+  const rows = await store.listTurns(owner, { session_id, until: at, limit: 5 });
   const prev = rows.find((r) => r.request_id !== t.request_id && MUSE.test(String(r.model || '')));
   if (!prev) return t;
   const prompt = (prev.input_tokens || 0) + (prev.cache_read_tokens || 0) + (prev.cache_write_5m_tokens || 0) + (prev.cache_write_1h_tokens || 0);

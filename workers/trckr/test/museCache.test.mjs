@@ -32,3 +32,25 @@ test('estimateMuseCache reads the previous turn of the session', async () => {
   const first = await estimateMuseCache(fakeStore([]), 'o', turn());
   assert.equal(first.cache_read_tokens, 0);
 });
+
+test('an undated replay keeps its stored time, so a later turn is not its predecessor', async () => {
+  const s = 'backfill-2026-12-09';
+  const store = {
+    async listTurns(_o, q) {
+      const rows = [
+        { session_id: s, request_id: 'r1', model: 'muse-spark-1.3', at: '2026-12-09T14:00:00Z', input_tokens: 100, cache_read_tokens: 0 },
+        { session_id: s, request_id: 'r2', model: 'muse-spark-1.3', at: '2026-12-09T14:01:00Z', input_tokens: 50, cache_read_tokens: 100 },
+        { session_id: s, request_id: 'r3', model: 'muse-spark-1.3', at: '2026-12-09T14:02:00Z', input_tokens: 250, cache_read_tokens: 0 },
+      ];
+      return rows.filter((r) => r.session_id === q.session_id && (!q.until || r.at < q.until)).sort((a, b) => (a.at < b.at ? 1 : -1));
+    },
+  };
+  const out = await estimateMuseCache(store, 'o', turn({ request_id: 'r2', at: undefined, input_tokens: 150 }));
+  assert.equal(out.cache_read_tokens, 100);
+  assert.equal(out.input_tokens, 50);
+});
+
+test('a bad timestamp falls back to now instead of throwing', async () => {
+  const out = await estimateMuseCache(fakeStore([]), 'o', turn({ at: 'not a date' }));
+  assert.equal(out.cache_read_tokens, 0);
+});
