@@ -17,25 +17,55 @@ Source and method (reproduce it)
 Aggregates come from ``muse.db`` (bounded read-only SELECT). Per message
 the table holds input_tokens (the full prompt/context for that message),
 output_tokens and created_at (epoch seconds). The split below is computed in
-SQL, one row per agent ordered by created_at, tie-broken by message_id::
+SQL, one row per agent ordered by created_at, tie-broken by message_id.
+A spawned child's first message also consults its parent: the parent's
+last input before the spawn (``agent.subagent_spawns`` joined to the
+token table) bounds the inherited portion, and ``min(input, parent_last)``
+counts as cache read (estimated)::
 
     WITH hatch_cte_ordered AS (
       SELECT agent_id, message_id, input_tokens, output_tokens, created_at,
         lag(input_tokens) OVER (
           PARTITION BY agent_id ORDER BY created_at, message_id
-        ) AS prev_input
+        ) AS prev_input,
+        row_number() OVER (
+          PARTITION BY agent_id ORDER BY created_at, message_id
+        ) AS rn
       FROM agent.agent_message_token_usage
     ),
+    hatch_cte_plast_time AS (
+      SELECT s.child_agent_id AS agent_id, MAX(u.created_at) AS plast_at
+      FROM agent.subagent_spawns s
+      JOIN agent.agent_message_token_usage u
+        ON u.agent_id = s.parent_agent_id AND u.created_at <= s.created_at
+      GROUP BY s.child_agent_id
+    ),
+    hatch_cte_plast AS (
+      SELECT pt.agent_id AS agent_id, MAX(u.input_tokens) AS p_last
+      FROM hatch_cte_plast_time pt
+      JOIN agent.subagent_spawns s ON s.child_agent_id = pt.agent_id
+      JOIN agent.agent_message_token_usage u
+        ON u.agent_id = s.parent_agent_id AND u.created_at = pt.plast_at
+      GROUP BY pt.agent_id
+    ),
     hatch_cte_split AS (
-      SELECT agent_id, message_id, input_tokens, output_tokens, created_at,
-        prev_input,
-        CASE WHEN prev_input IS NULL THEN input_tokens
-             WHEN input_tokens >= prev_input THEN input_tokens - prev_input
-             ELSE input_tokens END AS fresh_input,
-        CASE WHEN prev_input IS NULL THEN 0
-             WHEN input_tokens >= prev_input THEN prev_input
-             ELSE 0 END AS cache_read_est
-      FROM hatch_cte_ordered
+      SELECT o.agent_id, o.message_id, o.input_tokens, o.output_tokens,
+        o.created_at,
+        CASE
+          WHEN o.rn = 1 AND pl.p_last IS NOT NULL
+            THEN LEAST(o.input_tokens, pl.p_last)
+          WHEN o.prev_input IS NULL THEN 0
+          WHEN o.input_tokens >= o.prev_input THEN o.prev_input
+          ELSE 0 END AS cache_read_est,
+        CASE
+          WHEN o.rn = 1 AND pl.p_last IS NOT NULL
+            THEN o.input_tokens - LEAST(o.input_tokens, pl.p_last)
+          WHEN o.prev_input IS NULL THEN o.input_tokens
+          WHEN o.input_tokens >= o.prev_input
+            THEN o.input_tokens - o.prev_input
+          ELSE o.input_tokens END AS fresh_input
+      FROM hatch_cte_ordered o
+      LEFT JOIN hatch_cte_plast pl ON pl.agent_id = o.agent_id
     )
     SELECT (timezone('America/New_York',
               (TIMESTAMP 'epoch' + created_at * INTERVAL '1 second')
@@ -47,9 +77,10 @@ SQL, one row per agent ordered by created_at, tie-broken by message_id::
 
 That is the #88 sender contract applied at message granularity: the
 repeated prefix is cache read (estimated), growth since the previous
-message is fresh input, the first message of an agent is all fresh, and a
-shrunk context (compaction) counts as fresh. ``split_message`` below is
-the same rule in Python; the SQL is its transcription for scale.
+message is fresh input, a spawned child's first message counts the
+portion repeating its parent's last context as cache read, and a shrunk
+context (compaction) counts as fresh. ``split_message`` below is the
+same rule in Python; the SQL is its transcription for scale.
 
 What is estimated, and the known bias
 --------------------------------------
@@ -59,13 +90,30 @@ table reports no cache split, so the fresh/cache division is inferred,
 never measured. Output is measured per message but rides with its
 invocation into ``estimated``, as the rollup does for estimated models.
 
-Known bias, stated plainly: a spawned subagent's first message re-carries
-the parent's context, and this method counts all of it fresh. So ``fresh``
-is an UPPER bound and ``cache_read`` a LOWER bound; if Muse caches the
-shared parent prefix across spawns, true fresh is much lower and true
-cache much higher. Dec 7 is the extreme case: 585 of 702 messages are
-first-messages, 443M of 479M input. Do not quote these fresh numbers as
-billed fresh tokens -- they are the contract's estimate.
+The first-message bias, tightened 2026-12-08: a spawned subagent's first
+message re-carries the parent's context. The evidence is decisive -- a
+child's first input averages 3.03M tokens against a ~655-token spawn
+brief (758 of 758 children larger than 1.25x their brief), so the
+starting context is inherited, not written fresh. Where the parent's
+last input before the spawn is known, ``min(first_input, parent_last)``
+counts as cache read (estimated); the rest stays fresh. The bound is
+deliberately conservative: the parent's last recorded input predates the
+spawning turn itself, so the true inherited portion is at least that
+large. ``fresh`` is still an UPPER bound and ``cache_read`` a LOWER
+bound, but a tighter pair than the all-fresh rule: across the 48 days
+192.4M tokens move fresh -> cache on the shared message set (plus 13
+new Dec-8 messages in this regeneration).
+
+What the table cannot do, stated plainly: root agents have no parent.
+Dec 7's 585 first-messages are 557 root agents (``kind='root'``,
+``parent_agent_id`` NULL) with no session predecessor in the table, so
+their 387.3M tokens stay all-fresh; only the 28 spawned children are
+improved, and of those only the 8 with a parent row before the spawn
+move (1,832,470 tokens on Dec 7). The 293 of 758 children with no parent
+row before the spawn stay all-fresh too. Dec 7 recomputed: fresh
+460,557,992 -> 458,725,522; cache 18,649,574 -> 20,482,044. Do not quote
+these fresh numbers as billed fresh tokens -- they are the contract's
+estimate, now with the parent-attributed portion removed.
 
 Counter and sketch
 ------------------
@@ -115,15 +163,21 @@ TOKEN_FIELDS = (
 )
 
 
-def split_message(prev_input, input_tokens):
+def split_message(prev_input, input_tokens, parent_last=None):
     """Split one message's full-context input into (fresh, cache_read).
 
-    First message of an agent: all fresh. Growth over the previous
-    message: the growth is fresh, the repeated prefix is cache read.
-    Shrunk context (compaction): the new context is fresh.
+    First message of an agent: all fresh, unless the agent is a spawned
+    child whose parent's last context size is known -- then the portion
+    that repeats the parent's last context is cache read (estimated):
+    min(input, parent_last). Growth over the previous message: the growth
+    is fresh, the repeated prefix is cache read. Shrunk context
+    (compaction): the new context is fresh.
     """
     if prev_input is None:
-        return input_tokens, 0
+        if parent_last is None:
+            return input_tokens, 0
+        cache = min(input_tokens, parent_last)
+        return input_tokens - cache, cache
     if input_tokens >= prev_input:
         return input_tokens - prev_input, prev_input
     return input_tokens, 0
