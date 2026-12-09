@@ -46,15 +46,17 @@ def test_text_shadow_bill_uses_catalog_fallback(model, rates):
 
 def test_no_nan_negative_or_missing_provenance_in_catalog():
     data = catalog.load_catalog()
-    # 194 models / 97 aliases (2026-12-01: +claude-fable-5-2 and claude-haiku-5-5 from Anthropic's page); before that 192 / 95: the 185 / 89 of 2026-11-25 (which added Muse Spark) plus the
+    # 195 models / 97 aliases (2026-12-08: +muse-ember-1.1 from Meta's page, free
+    # through 2026-12-15, $0.07/$0.002/$0.35 from 2026-12-16); before that
+    # 194 / 97 (2026-12-01: +claude-fable-5-2 and claude-haiku-5-5 from Anthropic's page); before that 192 / 95: the 185 / 89 of 2026-11-25 (which added Muse Spark) plus the
     # 2026-12-01 re-read of the Meta page: +7 records (Wonder, Spark 1.2/1.1/1.2-contributor,
     # Ember, Image, Voice Transcribe) and +6 Wonder/Ember alias spellings.
-    assert len(data["models"]) == 194
+    assert len(data["models"]) == 195
     assert len(data["aliases"]) == 97
     for record in data["models"].values():
         assert record["source_url"].startswith("https://")
-        # The 2026-09-29 snapshot; the Meta rows were verified later (2026-11-25, re-read 2026-12-01).
-        assert record["verified_on"] in ("2026-09-29", "2026-11-25", "2026-12-01")
+        # The 2026-09-29 snapshot; the Meta rows were verified later (2026-11-25, re-read 2026-12-01, Ember 1.1 2026-12-08).
+        assert record["verified_on"] in ("2026-09-29", "2026-11-25", "2026-12-01", "2026-12-08")
         for rates in record["rates"].values():
             assert all(math.isfinite(rate) and rate >= 0 for rate in rates.values())
 
