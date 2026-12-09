@@ -12,12 +12,20 @@ preserved); logging is a best-effort side effect that can never break a call.
 Env:
   FLEET_PROXY_HOST       bind host        (default 127.0.0.1)
   FLEET_PROXY_PORT       listen port      (default 11434)
-  FLEET_OLLAMA_UPSTREAM  real ollama url  (default http://127.0.0.1:11436)
+  FLEET_OLLAMA_UPSTREAM  real ollama url; when set it is used as-is
+  FLEET_OLLAMA_UPSTREAM_PORT, NOUGEN_OLLAMA_PORTS, ~/.nougen/state/ollama_url,
+  FLEET_OLLAMA_FALLBACK_PORTS (default 11436)
+                         candidate upstream ports, probed in that order when
+                         FLEET_OLLAMA_UPSTREAM is unset; the proxy's own port
+                         and anything that answers as this proxy are skipped.
+                         The pick is cached and re-resolved on a connect error.
 """
 import os
 import sys
 import json
 import logging
+import threading
+from urllib.parse import urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
@@ -28,7 +36,72 @@ from fleet_usage_log import log_fleet_usage  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [fleet-proxy] %(message)s")
 logger = logging.getLogger("fleet_usage_proxy")
 
-UPSTREAM = os.environ.get("FLEET_OLLAMA_UPSTREAM", "http://127.0.0.1:11436").rstrip("/")
+SERVER_TAG = "fleet-usage-proxy"
+STATE_FILE = os.path.join(os.path.expanduser("~"), ".nougen", "state", "ollama_url")
+_upstream_lock = threading.Lock()
+_upstream = None
+
+
+def _own_port():
+    return int(os.environ.get("FLEET_PROXY_PORT", "11434"))
+
+
+def _ports_from(value):
+    out = []
+    for part in (value or "").replace(";", ",").split(","):
+        part = part.strip()
+        if part.isdigit():
+            out.append(int(part))
+    return out
+
+
+def candidate_ports():
+    """Ordered, de-duplicated upstream ports, never including our own."""
+    ports = _ports_from(os.environ.get("FLEET_OLLAMA_UPSTREAM_PORT"))
+    ports += _ports_from(os.environ.get("NOUGEN_OLLAMA_PORTS"))
+    try:
+        with open(STATE_FILE, encoding="utf-8") as fh:
+            port = urlparse(fh.read().strip()).port
+        if port:
+            ports.append(port)
+    except (OSError, ValueError):
+        pass
+    ports += _ports_from(os.environ.get("FLEET_OLLAMA_FALLBACK_PORTS", "11436"))
+    seen, own = set(), _own_port()
+    return [p for p in ports if p != own and not (p in seen or seen.add(p))]
+
+
+def _is_ollama(base):
+    try:
+        r = requests.get(base + "/api/version", timeout=2)
+    except requests.RequestException:
+        return False
+    if SERVER_TAG in r.headers.get("Server", ""):
+        return False  # another copy of this proxy; following it would loop
+    try:
+        return r.ok and "version" in r.json()
+    except ValueError:
+        return False
+
+
+def resolve_upstream(force=False):
+    """Return the real Ollama base URL, probing candidates when needed."""
+    global _upstream
+    explicit = os.environ.get("FLEET_OLLAMA_UPSTREAM", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    with _upstream_lock:
+        if _upstream and not force:
+            return _upstream
+        for port in candidate_ports():
+            base = f"http://127.0.0.1:{port}"
+            if _is_ollama(base):
+                if base != _upstream:
+                    logger.info(f"upstream -> {base}")
+                _upstream = base
+                return base
+        logger.warning(f"no Ollama answered on {candidate_ports()}")
+        return _upstream
 LOG_PATHS = ("/api/generate", "/api/chat")
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
               "te", "trailers", "transfer-encoding", "upgrade", "content-length"}
@@ -55,7 +128,7 @@ def _record_from_final(obj, path):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "fleet-usage-proxy/1.0"
+    server_version = SERVER_TAG + "/1.1"
 
     def log_message(self, *args):  # silence default access logging
         pass
@@ -69,12 +142,23 @@ class Handler(BaseHTTPRequestHandler):
 
     def _proxy(self, method):
         body = self._body()
-        url = UPSTREAM + self.path
-        try:
-            up = requests.request(method, url, headers=self._fwd_headers(), data=body,
-                                  stream=True, timeout=600)
-        except Exception as e:
-            self.send_error(502, f"upstream unreachable: {e}")
+        up, err = None, None
+        for attempt in (0, 1):
+            base = resolve_upstream(force=attempt == 1)
+            if not base:
+                err = "no Ollama upstream found"
+                break
+            try:
+                up = requests.request(method, base + self.path, headers=self._fwd_headers(),
+                                      data=body, stream=True, timeout=600)
+                break
+            except requests.ConnectionError as e:
+                err = e  # upstream moved or restarted: re-probe once
+            except Exception as e:
+                err = e
+                break
+        if up is None:
+            self.send_error(502, f"upstream unreachable: {err}")
             return
 
         self.send_response(up.status_code)
@@ -127,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     host = os.environ.get("FLEET_PROXY_HOST", "127.0.0.1")
     port = int(os.environ.get("FLEET_PROXY_PORT", "11434"))
-    logger.info(f"listening on {host}:{port} -> upstream {UPSTREAM}")
+    logger.info(f"listening on {host}:{port} -> upstream {resolve_upstream()}")
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 
