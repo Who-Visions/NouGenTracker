@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-11-22",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 22030,
-    "input_tokens": 9376,
-    "output_tokens": 763,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 18995699,
-    "cache_read": 887319980,
-    "input_tokens": 139363,
-    "output_tokens": 1191200,
+    "cache_read": 887407297,
+    "input_tokens": 230792,
+    "output_tokens": 1192896,
     "reasoning": 0
   },
   "generated_at": "2026-11-23T23:07:32-05:00",
@@ -25,13 +25,6 @@
       "cache_read": 0,
       "input_tokens": 0,
       "output_tokens": 0,
-      "reasoning": 0
-    },
-    "Gemini 4 Neon (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 22030,
-      "input_tokens": 9376,
-      "output_tokens": 763,
       "reasoning": 0
     },
     "claude-haiku-5-5": {
@@ -53,6 +46,13 @@
       "cache_read": 334655353,
       "input_tokens": 2188,
       "output_tokens": 441711,
+      "reasoning": 0
+    },
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 87317,
+      "input_tokens": 91429,
+      "output_tokens": 1696,
       "reasoning": 0
     },
     "gpt-6-luna": {
@@ -168,11 +168,11 @@
     "0570a3ca0d8e2b61"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 22030,
-      "input_tokens": 9376,
-      "output_tokens": 763,
+      "cache_read": 87317,
+      "input_tokens": 91429,
+      "output_tokens": 1696,
       "reasoning": 0
     },
     "Claude Code": {
@@ -192,9 +192,9 @@
   },
   "totals": {
     "cache_creation": 18995699,
-    "cache_read": 887342010,
-    "input_tokens": 148739,
-    "output_tokens": 1191963,
+    "cache_read": 887407297,
+    "input_tokens": 230792,
+    "output_tokens": 1192896,
     "reasoning": 0
   }
 }

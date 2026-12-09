@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-09-27",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 5092349,
-    "input_tokens": 202663,
-    "output_tokens": 43410,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 20604800,
-    "input_tokens": 733375,
-    "output_tokens": 49427,
+    "cache_read": 30580110,
+    "input_tokens": 1417931,
+    "output_tokens": 76755,
     "reasoning": 66629
   },
   "generated_at": "2026-09-28T23:53:41-04:00",
@@ -20,11 +20,18 @@
   "invocations": 397,
   "machine": "blade1tb",
   "models": {
-    "gemini-3-flash-preview (estimated)": {
+    "antigravity-model-1050": {
       "cache_creation": 0,
-      "cache_read": 5092349,
-      "input_tokens": 202663,
-      "output_tokens": 43410,
+      "cache_read": 0,
+      "input_tokens": 97,
+      "output_tokens": 7,
+      "reasoning": 0
+    },
+    "gemini-3.6-flash": {
+      "cache_creation": 0,
+      "cache_read": 9975310,
+      "input_tokens": 684459,
+      "output_tokens": 27321,
       "reasoning": 0
     },
     "gpt-5.6-luna": {
@@ -137,11 +144,11 @@
     "297b147e064065e3"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 5092349,
-      "input_tokens": 202663,
-      "output_tokens": 43410,
+      "cache_read": 9975310,
+      "input_tokens": 684556,
+      "output_tokens": 27328,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -154,9 +161,9 @@
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 25697149,
-    "input_tokens": 936038,
-    "output_tokens": 92837,
+    "cache_read": 30580110,
+    "input_tokens": 1417931,
+    "output_tokens": 76755,
     "reasoning": 66629
   }
 }

@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-06-11",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 45943303,
-    "input_tokens": 179740,
-    "output_tokens": 71524,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 22481280,
-    "input_tokens": 1517203,
-    "output_tokens": 73571,
+    "cache_read": 23113852,
+    "input_tokens": 1997979,
+    "output_tokens": 79606,
     "reasoning": 47608
   },
   "generated_at": "2026-08-28T18:36:21-04:00",
@@ -20,25 +20,11 @@
   "invocations": 613,
   "machine": "blade1tb",
   "models": {
-    "gemini-3.5-flash-high (estimated)": {
+    "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 40919522,
-      "input_tokens": 114837,
-      "output_tokens": 49762,
-      "reasoning": 0
-    },
-    "gemini-3.5-flash-low (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 191946,
-      "input_tokens": 13610,
-      "output_tokens": 2215,
-      "reasoning": 0
-    },
-    "gemini-3.5-flash-medium (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 4831835,
-      "input_tokens": 51293,
-      "output_tokens": 19547,
+      "cache_read": 632572,
+      "input_tokens": 480776,
+      "output_tokens": 6035,
       "reasoning": 0
     },
     "gpt-5.4-mini": {
@@ -151,11 +137,11 @@
     "1ead5fd4dd66046f"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 45943303,
-      "input_tokens": 179740,
-      "output_tokens": 71524,
+      "cache_read": 632572,
+      "input_tokens": 480776,
+      "output_tokens": 6035,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -168,9 +154,9 @@
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 68424583,
-    "input_tokens": 1696943,
-    "output_tokens": 145095,
+    "cache_read": 23113852,
+    "input_tokens": 1997979,
+    "output_tokens": 79606,
     "reasoning": 47608
   }
 }

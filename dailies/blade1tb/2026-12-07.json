@@ -1,21 +1,21 @@
 {
-  "counter": "66ad1edb3397",
+  "counter": "8a5e8d97c153",
   "date": "2026-12-07",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 3892463,
-    "input_tokens": 79501,
-    "output_tokens": 29046,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 14060127,
-    "cache_read": 227123010,
-    "input_tokens": 98082,
-    "output_tokens": 593888,
+    "cache_read": 235780425,
+    "input_tokens": 2165189,
+    "output_tokens": 666316,
     "reasoning": 0
   },
-  "generated_at": "2026-12-08T19:26:58-05:00",
+  "generated_at": "2026-12-08T19:56:01-05:00",
   "generated_by": "claude-cli",
   "invocations": 1371,
   "machine": "blade1tb",
@@ -25,13 +25,6 @@
       "cache_read": 0,
       "input_tokens": 0,
       "output_tokens": 0,
-      "reasoning": 0
-    },
-    "Gemini 4 Neon (High) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 3892463,
-      "input_tokens": 79501,
-      "output_tokens": 29046,
       "reasoning": 0
     },
     "claude-opus-5-5": {
@@ -46,6 +39,20 @@
       "cache_read": 125022821,
       "input_tokens": 1493,
       "output_tokens": 425792,
+      "reasoning": 0
+    },
+    "gemini-4-hydrogen": {
+      "cache_creation": 0,
+      "cache_read": 4041808,
+      "input_tokens": 1306115,
+      "output_tokens": 26834,
+      "reasoning": 0
+    },
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 4615607,
+      "input_tokens": 760992,
+      "output_tokens": 45594,
       "reasoning": 0
     },
     "gpt-6-luna": {
@@ -120,6 +127,7 @@
     "02fe8c3aba2ae616",
     "031a79081d64e0c3",
     "031e24b023f4e84c",
+    "032859bac3b0f241",
     "034b1f12a9c50728",
     "03747c5829829f12",
     "038391690fb36053",
@@ -149,7 +157,6 @@
     "072eadd4f56beb00",
     "0769992311886787",
     "076cb00dffbc1550",
-    "077c9d04cc7d4baa",
     "07a854524514806b",
     "07c55b390c0d45fe",
     "081024b8fae8a79a",
@@ -161,11 +168,11 @@
     "0959068e3bf384d4"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 3892463,
-      "input_tokens": 79501,
-      "output_tokens": 29046,
+      "cache_read": 8657415,
+      "input_tokens": 2067107,
+      "output_tokens": 72428,
       "reasoning": 0
     },
     "Claude Code": {
@@ -185,9 +192,9 @@
   },
   "totals": {
     "cache_creation": 14060127,
-    "cache_read": 231015473,
-    "input_tokens": 177583,
-    "output_tokens": 622934,
+    "cache_read": 235780425,
+    "input_tokens": 2165189,
+    "output_tokens": 666316,
     "reasoning": 0
   }
 }

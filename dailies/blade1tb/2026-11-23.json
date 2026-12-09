@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-11-23",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 12519726,
-    "input_tokens": 113940,
-    "output_tokens": 73272,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 20572443,
-    "cache_read": 788723840,
-    "input_tokens": 142087,
-    "output_tokens": 1209316,
+    "cache_read": 825142348,
+    "input_tokens": 3515753,
+    "output_tokens": 1368897,
     "reasoning": 0
   },
   "generated_at": "2026-11-24T22:57:20-05:00",
@@ -25,20 +25,6 @@
       "cache_read": 0,
       "input_tokens": 0,
       "output_tokens": 0,
-      "reasoning": 0
-    },
-    "Gemini 4 Argon (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 8168102,
-      "input_tokens": 50735,
-      "output_tokens": 32425,
-      "reasoning": 0
-    },
-    "Gemini 4 Neon (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 4351624,
-      "input_tokens": 63205,
-      "output_tokens": 40847,
       "reasoning": 0
     },
     "claude-haiku-5-5": {
@@ -60,6 +46,20 @@
       "cache_read": 282514493,
       "input_tokens": 1210,
       "output_tokens": 209052,
+      "reasoning": 0
+    },
+    "gemini-4-argon-trial": {
+      "cache_creation": 0,
+      "cache_read": 20970922,
+      "input_tokens": 2664017,
+      "output_tokens": 66467,
+      "reasoning": 0
+    },
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 15447586,
+      "input_tokens": 709649,
+      "output_tokens": 93114,
       "reasoning": 0
     },
     "gpt-6-luna": {
@@ -175,11 +175,11 @@
     "05ab188392530859"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 12519726,
-      "input_tokens": 113940,
-      "output_tokens": 73272,
+      "cache_read": 36418508,
+      "input_tokens": 3373666,
+      "output_tokens": 159581,
       "reasoning": 0
     },
     "Claude Code": {
@@ -199,9 +199,9 @@
   },
   "totals": {
     "cache_creation": 20572443,
-    "cache_read": 801243566,
-    "input_tokens": 256027,
-    "output_tokens": 1282588,
+    "cache_read": 825142348,
+    "input_tokens": 3515753,
+    "output_tokens": 1368897,
     "reasoning": 0
   }
 }
