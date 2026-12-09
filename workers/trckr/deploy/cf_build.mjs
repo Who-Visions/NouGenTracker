@@ -17,7 +17,9 @@ const WRANGLER = process.env.TRCKR_WRANGLER || 'wrangler@4';
 
 function wrangler(args, { capture = false } = {}) {
   console.log(`> wrangler ${args.join(' ')}`);
-  const out = execFileSync('npx', ['--yes', WRANGLER, ...args], {
+  // npx is npx.cmd on Windows, and Node only runs .cmd files through a shell.
+  const out = execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['--yes', WRANGLER, ...args], {
+    shell: process.platform === 'win32',
     cwd: root,
     env: process.env,
     stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
