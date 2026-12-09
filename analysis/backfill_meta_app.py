@@ -19,9 +19,12 @@ the table holds input_tokens (the full prompt/context for that message),
 output_tokens and created_at (epoch seconds). The split below is computed in
 SQL, one row per agent ordered by created_at, tie-broken by message_id.
 A spawned child's first message also consults its parent: the parent's
-last input before the spawn (``agent.subagent_spawns`` joined to the
-token table) bounds the inherited portion, and ``min(input, parent_last)``
-counts as cache read (estimated)::
+context at spawn (``agent.subagent_spawns`` joined to the token table)
+bounds the inherited portion, and ``min(input, parent_context)`` counts
+as cache read (estimated). The parent's context at spawn is the spawning
+turn's own input -- the parent token row whose ``message_id`` is the
+spawn's ``parent_message_id`` -- falling back to the parent's most
+recent input before the spawn when that row is missing::
 
     WITH hatch_cte_ordered AS (
       SELECT agent_id, message_id, input_tokens, output_tokens, created_at,
@@ -48,16 +51,27 @@ counts as cache read (estimated)::
         ON u.agent_id = s.parent_agent_id AND u.created_at = pt.plast_at
       GROUP BY pt.agent_id
     ),
+    hatch_cte_spawn AS (
+      SELECT s.child_agent_id AS agent_id, u.input_tokens AS spawn_input
+      FROM agent.subagent_spawns s
+      JOIN agent.agent_message_token_usage u
+        ON u.agent_id = s.parent_agent_id
+        AND u.message_id = s.parent_message_id
+    ),
     hatch_cte_split AS (
       SELECT o.agent_id, o.message_id, o.input_tokens, o.output_tokens,
         o.created_at,
         CASE
+          WHEN o.rn = 1 AND sp.spawn_input IS NOT NULL
+            THEN LEAST(o.input_tokens, sp.spawn_input)
           WHEN o.rn = 1 AND pl.p_last IS NOT NULL
             THEN LEAST(o.input_tokens, pl.p_last)
           WHEN o.prev_input IS NULL THEN 0
           WHEN o.input_tokens >= o.prev_input THEN o.prev_input
           ELSE 0 END AS cache_read_est,
         CASE
+          WHEN o.rn = 1 AND sp.spawn_input IS NOT NULL
+            THEN o.input_tokens - LEAST(o.input_tokens, sp.spawn_input)
           WHEN o.rn = 1 AND pl.p_last IS NOT NULL
             THEN o.input_tokens - LEAST(o.input_tokens, pl.p_last)
           WHEN o.prev_input IS NULL THEN o.input_tokens
@@ -66,6 +80,7 @@ counts as cache read (estimated)::
           ELSE o.input_tokens END AS fresh_input
       FROM hatch_cte_ordered o
       LEFT JOIN hatch_cte_plast pl ON pl.agent_id = o.agent_id
+      LEFT JOIN hatch_cte_spawn sp ON sp.agent_id = o.agent_id
     )
     SELECT (timezone('America/New_York',
               (TIMESTAMP 'epoch' + created_at * INTERVAL '1 second')
@@ -78,7 +93,7 @@ counts as cache read (estimated)::
 That is the #88 sender contract applied at message granularity: the
 repeated prefix is cache read (estimated), growth since the previous
 message is fresh input, a spawned child's first message counts the
-portion repeating its parent's last context as cache read, and a shrunk
+portion repeating its parent's context at spawn as cache read, and a shrunk
 context (compaction) counts as fresh. ``split_message`` below is the
 same rule in Python; the SQL is its transcription for scale.
 
@@ -90,30 +105,49 @@ table reports no cache split, so the fresh/cache division is inferred,
 never measured. Output is measured per message but rides with its
 invocation into ``estimated``, as the rollup does for estimated models.
 
-The first-message bias, tightened 2026-12-08: a spawned subagent's first
-message re-carries the parent's context. The evidence is decisive -- a
-child's first input averages 3.03M tokens against a ~655-token spawn
-brief (758 of 758 children larger than 1.25x their brief), so the
-starting context is inherited, not written fresh. Where the parent's
-last input before the spawn is known, ``min(first_input, parent_last)``
-counts as cache read (estimated); the rest stays fresh. The bound is
-deliberately conservative: the parent's last recorded input predates the
-spawning turn itself, so the true inherited portion is at least that
-large. ``fresh`` is still an UPPER bound and ``cache_read`` a LOWER
-bound, but a tighter pair than the all-fresh rule: across the 48 days
-192.4M tokens move fresh -> cache on the shared message set (plus 13
-new Dec-8 messages in this regeneration).
+The first-message bias, tightened 2026-12-08 (v3): a spawned subagent's
+first message re-carries the parent's context. The evidence is decisive
+-- a child's first input averages 3.03M tokens against a ~655-token
+spawn brief (758 of 758 children larger than 1.25x their brief), so the
+starting context is inherited, not written fresh. The parent's context
+at spawn is the spawning turn's own input: the parent token row whose
+``message_id`` is the spawn's ``parent_message_id`` (747 of 759
+children). Where that row is missing, fall back to the parent's most
+recent input before the spawn; where the parent left no row at all, the
+child stays all fresh (6 parents never have any token row, 2 have rows
+but no spawning-turn match). The v3 bound tightens both ways: the
+spawning-turn input is usually larger than the most recent pre-spawn row
+(352 of 462 -- v2 understated the inherited portion) and sometimes
+smaller (110 of 462 -- the parent's context was compacted before
+spawning, and v2 credited the pre-compaction peak the child never
+inherited). The bound stays conservative: the child inherits the
+spawning-turn context plus the spawn call itself, so the spawning-turn
+input is still a lower bound on the inherited portion. ``fresh`` is
+still an UPPER bound and ``cache_read`` a LOWER bound. Across the 48
+days v3 moves a further 313,162,786 tokens fresh -> cache versus v2
+(verified per day; Dec 7: cache 20,482,044 -> 38,718,439, fresh
+458,725,522 -> 440,489,127).
 
 What the table cannot do, stated plainly: root agents have no parent.
 Dec 7's 585 first-messages are 557 root agents (``kind='root'``,
 ``parent_agent_id`` NULL) with no session predecessor in the table, so
-their 387.3M tokens stay all-fresh; only the 28 spawned children are
-improved, and of those only the 8 with a parent row before the spawn
-move (1,832,470 tokens on Dec 7). The 293 of 758 children with no parent
-row before the spawn stay all-fresh too. Dec 7 recomputed: fresh
-460,557,992 -> 458,725,522; cache 18,649,574 -> 20,482,044. Do not quote
-these fresh numbers as billed fresh tokens -- they are the contract's
-estimate, now with the parent-attributed portion removed.
+their 387.3M tokens stay all-fresh. Checked and closed 2026-12-08: 0 of
+the 557 have a parent link, 0 share a session (557 distinct
+``root_session_id``s), ``agent.sessions`` carries no resume link, and
+``prompt_floor_seq`` is empty on all 557 -- there is no signal anywhere
+for what a root agent started with, so all-fresh is the floor, not a
+gap. Do not quote these fresh numbers as billed fresh tokens -- they
+are the contract's estimate, now with the parent-attributed portion
+removed.
+
+Re-export note (v3, 2026-12-08 evening): the live table no longer
+contains 14 Dec 1 messages the v2 export saw (11,665,840 input, 66,932
+output; their cache contribution nets to zero, consistent with all-fresh
+first messages). Cause unknown; the live table is the source of truth
+and the v3 totals reflect it. Also: the parent-last rule uses
+``created_at <= spawn`` (not ``<``) -- a parent row stamped at the exact
+spawn second counts, which moves 229,422 tokens on Nov 27 versus the
+strict ``<`` reading.
 
 Counter and sketch
 ------------------
@@ -163,20 +197,26 @@ TOKEN_FIELDS = (
 )
 
 
-def split_message(prev_input, input_tokens, parent_last=None):
+def split_message(prev_input, input_tokens, parent_last=None,
+                  spawn_turn_input=None):
     """Split one message's full-context input into (fresh, cache_read).
 
     First message of an agent: all fresh, unless the agent is a spawned
-    child whose parent's last context size is known -- then the portion
-    that repeats the parent's last context is cache read (estimated):
-    min(input, parent_last). Growth over the previous message: the growth
-    is fresh, the repeated prefix is cache read. Shrunk context
-    (compaction): the new context is fresh.
+    child whose parent's context at spawn is known -- then the portion
+    that repeats the parent's context is cache read (estimated):
+    min(input, parent_context). The parent's context at spawn is the
+    spawning turn's own input (the parent token row whose message_id is
+    the spawn's parent_message_id); if that row is missing, fall back to
+    the parent's most recent input before the spawn. Growth over the
+    previous message: the growth is fresh, the repeated prefix is cache
+    read. Shrunk context (compaction): the new context is fresh.
     """
     if prev_input is None:
-        if parent_last is None:
+        parent_context = (spawn_turn_input if spawn_turn_input is not None
+                          else parent_last)
+        if parent_context is None:
             return input_tokens, 0
-        cache = min(input_tokens, parent_last)
+        cache = min(input_tokens, parent_context)
         return input_tokens - cache, cache
     if input_tokens >= prev_input:
         return input_tokens - prev_input, prev_input
