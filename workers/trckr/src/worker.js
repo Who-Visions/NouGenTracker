@@ -76,6 +76,7 @@ export function makeApp(env, deps = {}) {
       googleId: env.GOOGLE_CLIENT_ID,
       googleSecret: env.GOOGLE_CLIENT_SECRET,
       allowedEmails: env.TRCKR_ALLOWED_EMAILS,
+      invitedEmails: env.TRCKR_INVITED_EMAILS,
       signingSecret: await signingSecret(),
       googleRedirect: env.GOOGLE_REDIRECT_URI,
       googleExchange: deps.googleExchange,
