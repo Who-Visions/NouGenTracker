@@ -1,0 +1,51 @@
+{
+  "counter": "deef54f84067",
+  "date": "2026-11-06",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 27282471,
+    "input_tokens": 50275521,
+    "output_tokens": 284986,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "generated_at": "2026-12-09T01:03:42+00:00",
+  "generated_by": "muse-db",
+  "invocations": 116,
+  "machine": "meta-app",
+  "models": {
+    "muse-spark-1-3 (estimated)": {
+      "cache_creation": 0,
+      "cache_read": 27282471,
+      "input_tokens": 50275521,
+      "output_tokens": 284986,
+      "reasoning": 0
+    }
+  },
+  "partial": false,
+  "provider_stats": {},
+  "schema": 3,
+  "sketch": [],
+  "sources": {
+    "Muse": {
+      "cache_creation": 0,
+      "cache_read": 27282471,
+      "input_tokens": 50275521,
+      "output_tokens": 284986,
+      "reasoning": 0
+    }
+  },
+  "totals": {
+    "cache_creation": 0,
+    "cache_read": 27282471,
+    "input_tokens": 50275521,
+    "output_tokens": 284986,
+    "reasoning": 0
+  }
+}
