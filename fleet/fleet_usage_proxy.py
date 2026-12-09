@@ -37,6 +37,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [fleet-proxy] %(mess
 logger = logging.getLogger("fleet_usage_proxy")
 
 SERVER_TAG = "fleet-usage-proxy"
+HOP_HEADER = "X-Fleet-Usage-Proxy-Hop"  # set on forwarded requests; seeing it again means a loop
 STATE_FILE = os.path.join(os.path.expanduser("~"), ".nougen", "state", "ollama_url")
 _upstream_lock = threading.Lock()
 _upstream = None
@@ -101,7 +102,8 @@ def resolve_upstream(force=False):
                 _upstream = base
                 return base
         logger.warning(f"no Ollama answered on {candidate_ports()}")
-        return _upstream
+        _upstream = None  # never hand back a URL that just failed to answer
+        return None
 LOG_PATHS = ("/api/generate", "/api/chat")
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
               "te", "trailers", "transfer-encoding", "upgrade", "content-length"}
@@ -138,10 +140,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length) if length else None
 
     def _fwd_headers(self):
-        return {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP}
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP}
+        headers[HOP_HEADER] = "1"
+        return headers
 
     def _proxy(self, method):
         body = self._body()
+        if self.headers.get(HOP_HEADER):
+            # Our own forwarded request came back: the upstream (explicit URL,
+            # alias or a peer proxy) points at a proxy. Fail fast, never recurse.
+            self.send_error(508, "fleet usage proxy loop detected")
+            return
         up, err = None, None
         for attempt in (0, 1):
             base = resolve_upstream(force=attempt == 1)

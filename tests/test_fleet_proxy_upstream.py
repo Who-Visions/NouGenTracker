@@ -92,3 +92,23 @@ def test_reprobes_when_upstream_moves(proxy, monkeypatch):
     srv.server_close()
     _serve(_FakeUpstream, second)
     assert requests.post(url, json={}, timeout=10).json()["port"] == second
+
+
+def test_self_loop_fails_fast(proxy, monkeypatch):
+    me = _free_port()
+    monkeypatch.setenv(ENV_KEYS[0], f"http://127.0.0.1:{me}")
+    _serve(proxy.Handler, me)
+    r = requests.post(f"http://127.0.0.1:{me}/api/generate", json={}, timeout=10)
+    assert r.status_code == 508
+
+
+def test_no_upstream_clears_cache(proxy, monkeypatch):
+    real = _free_port()
+    srv = _serve(_FakeUpstream, real)
+    monkeypatch.setenv("FLEET_PROXY_PORT", str(_free_port()))
+    monkeypatch.setenv(ENV_KEYS[2], str(real))
+    monkeypatch.setenv("FLEET_OLLAMA_FALLBACK_PORTS", "")
+    assert proxy.resolve_upstream() == f"http://127.0.0.1:{real}"
+    srv.shutdown()
+    srv.server_close()
+    assert proxy.resolve_upstream(force=True) is None
