@@ -21,8 +21,8 @@ def msg(field, body):
     return varint(field << 3 | 2) + varint(len(body)) + body
 
 
-def step(when, enum, it, ot, cr):
-    return msg(1, num(1, when)) + msg(9, num(1, enum) + num(2, it) + num(3, ot) + num(5, cr))
+def step(when, enum, it, ot, cr, nanos=0):
+    return msg(1, num(1, when) + num(2, nanos)) + msg(9, num(1, enum) + num(2, it) + num(3, ot) + num(5, cr))
 
 
 def make_db(path, steps, gens=()):
@@ -50,3 +50,14 @@ def test_counts_each_call_once_and_covers_every_cascade_with_usage(tmp_path):
     assert [(c["input_tokens"], c["output_tokens"], c["cache_read"]) for c in calls] == [(100, 20, 900), (5, 6, 1000)]
     assert {c["model"] for c in calls} == {"gemini-3.7-flash"}
     assert covered == {"aaa", "copy"}
+
+
+def test_identical_calls_in_the_same_second_are_both_counted(tmp_path):
+    first = step(1_790_000_000, 7, 100, 20, 900, nanos=1)
+    second = step(1_790_000_000, 7, 100, 20, 900, nanos=2)
+    make_db(tmp_path / "aaa.db", [first, second])
+    make_db(tmp_path / "copy.db", [first, second])
+
+    calls, _ = tt.read_antigravity_dbs([str(tmp_path)])
+
+    assert len(calls) == 2

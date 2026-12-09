@@ -943,7 +943,7 @@ def locate_antigravity_rpc():
 # --- Antigravity conversation databases (exact usage, no server needed) ---
 # conversations/<cascade>.db keeps each model call in steps.metadata (protobuf):
 # field 9 is the usage message (1 model enum, 2 input, 3 output, 4 cache write,
-# 5 cache read) and field 1.1 is the call time in epoch seconds. Only those
+# 5 cache read) and field 1 is the call time (1 epoch seconds, 2 nanos). Only those
 # numbers and the model id are read; no prompt or reply text is touched.
 def _pb_fields(buf):
     """Top-level (field, wire type, value) triples of one protobuf message."""
@@ -1025,20 +1025,22 @@ def read_antigravity_dbs(conversation_dirs):
                 usage, stamp = _pb_sub(meta or b"", 9), _pb_sub(meta or b"", 1)
                 if not usage or not stamp:
                     continue
-                counts, when = _pb_ints(usage), _pb_ints(stamp).get(1)
+                counts, clock = _pb_ints(usage), _pb_ints(stamp)
+                when, nanos = clock.get(1), clock.get(2, 0)
             except (ValueError, IndexError, TypeError):
                 continue
             tokens = tuple(counts.get(n, 0) for n in (2, 3, 4, 5))
             if not when or not any(tokens):
                 continue
             covered.add(cascade)
-            key = (when, counts.get(1)) + tokens
+            # Nanoseconds keep two real calls in one second apart; a copy keeps both.
+            key = (when, nanos, counts.get(1)) + tokens
             if key not in seen:
                 seen.add(key)
                 raw.append((cascade, key))
 
     calls = []
-    for cascade, (when, enum, it, ot, cc, cr) in raw:
+    for cascade, (when, _, enum, it, ot, cc, cr) in raw:
         calls.append({
             "cascade": cascade, "epoch": when, "model": names.get(enum) or f"antigravity-model-{enum}",
             "input_tokens": it, "output_tokens": ot, "cache_creation": cc, "cache_read": cr,
