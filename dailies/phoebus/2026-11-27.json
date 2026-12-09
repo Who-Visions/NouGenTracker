@@ -3,16 +3,16 @@
   "date": "2026-11-27",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 13630673,
-    "input_tokens": 136886,
-    "output_tokens": 69277,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 101978240,
-    "input_tokens": 2640332,
-    "output_tokens": 73287,
+    "cache_read": 123338301,
+    "input_tokens": 3406760,
+    "output_tokens": 190345,
     "reasoning": 131622
   },
   "generated_at": "2026-11-28T23:32:53-05:00",
@@ -27,11 +27,11 @@
       "output_tokens": 0,
       "reasoning": 0
     },
-    "Gemini 4 Neon (Low) (estimated)": {
+    "gemini-4-neon": {
       "cache_creation": 0,
-      "cache_read": 13630673,
-      "input_tokens": 136886,
-      "output_tokens": 69277,
+      "cache_read": 21360061,
+      "input_tokens": 766428,
+      "output_tokens": 117058,
       "reasoning": 0
     },
     "gpt-6-luna": {

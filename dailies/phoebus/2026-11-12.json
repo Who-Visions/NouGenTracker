@@ -3,16 +3,16 @@
   "date": "2026-11-12",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 8082816,
-    "input_tokens": 233544,
-    "output_tokens": 76103,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 4686863,
-    "cache_read": 617387450,
-    "input_tokens": 4981879,
-    "output_tokens": 1067926,
+    "cache_read": 634446778,
+    "input_tokens": 8284875,
+    "output_tokens": 1221854,
     "reasoning": 242227
   },
   "generated_at": "2026-11-13T23:46:59-05:00",
@@ -22,23 +22,9 @@
   "models": {
     "Gemini 4 Argon (High) (estimated)": {
       "cache_creation": 0,
-      "cache_read": 816454,
-      "input_tokens": 61935,
-      "output_tokens": 19715,
-      "reasoning": 0
-    },
-    "Gemini 4 Argon (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 5316155,
-      "input_tokens": 99627,
-      "output_tokens": 25090,
-      "reasoning": 0
-    },
-    "Gemini 4 Hydrogen (Medium) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 47382,
-      "input_tokens": 8776,
-      "output_tokens": 1741,
+      "cache_read": 206835,
+      "input_tokens": 18259,
+      "output_tokens": 5378,
       "reasoning": 0
     },
     "claude-fable-5-2": {
@@ -55,11 +41,32 @@
       "output_tokens": 827819,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.8-flash-n": {
       "cache_creation": 0,
-      "cache_read": 93270,
-      "input_tokens": 27990,
-      "output_tokens": 2680,
+      "cache_read": 213235,
+      "input_tokens": 71717,
+      "output_tokens": 2196,
+      "reasoning": 0
+    },
+    "gemini-3.8-flash-tiered": {
+      "cache_creation": 0,
+      "cache_read": 0,
+      "input_tokens": 29756,
+      "output_tokens": 4196,
+      "reasoning": 0
+    },
+    "gemini-4-argon-trial": {
+      "cache_creation": 0,
+      "cache_read": 15470739,
+      "input_tokens": 1329673,
+      "output_tokens": 111504,
+      "reasoning": 0
+    },
+    "gemini-4-hydrogen": {
+      "cache_creation": 0,
+      "cache_read": 203527,
+      "input_tokens": 50586,
+      "output_tokens": 3457,
       "reasoning": 0
     },
     "gpt-6-luna": {
@@ -69,11 +76,11 @@
       "output_tokens": 161808,
       "reasoning": 242227
     },
-    "gpt-oss-120b-medium (estimated)": {
+    "gpt-oss-120b-medium": {
       "cache_creation": 0,
-      "cache_read": 1809555,
-      "input_tokens": 35216,
-      "output_tokens": 26877,
+      "cache_read": 964992,
+      "input_tokens": 1803005,
+      "output_tokens": 27197,
       "reasoning": 0
     }
   },

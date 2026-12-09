@@ -3,16 +3,16 @@
   "date": "2026-10-16",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 7697592,
-    "input_tokens": 62987,
-    "output_tokens": 39951,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 0,
-    "input_tokens": 0,
-    "output_tokens": 0,
+    "cache_read": 13801673,
+    "input_tokens": 602709,
+    "output_tokens": 57156,
     "reasoning": 0
   },
   "generated_at": "2026-10-17T20:14:28-04:00",
@@ -27,18 +27,18 @@
       "output_tokens": 0,
       "reasoning": 0
     },
-    "Gemini 4 Argon (Low) (estimated)": {
+    "gemini-3.8-flash-n": {
       "cache_creation": 0,
-      "cache_read": 3951910,
-      "input_tokens": 52552,
-      "output_tokens": 31604,
+      "cache_read": 6507065,
+      "input_tokens": 261553,
+      "output_tokens": 10727,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-4-argon-trial": {
       "cache_creation": 0,
-      "cache_read": 3745682,
-      "input_tokens": 10435,
-      "output_tokens": 8347,
+      "cache_read": 7294608,
+      "input_tokens": 341156,
+      "output_tokens": 46429,
       "reasoning": 0
     }
   },

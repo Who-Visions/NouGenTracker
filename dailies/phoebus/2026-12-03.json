@@ -3,16 +3,16 @@
   "date": "2026-12-03",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 146013,
-    "input_tokens": 32760,
-    "output_tokens": 2075,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 1914825,
-    "cache_read": 33676410,
-    "input_tokens": 151562,
-    "output_tokens": 70968,
+    "cache_read": 34191547,
+    "input_tokens": 359553,
+    "output_tokens": 76270,
     "reasoning": 2266
   },
   "generated_at": "2026-12-04T20:57:30-05:00",
@@ -20,18 +20,18 @@
   "invocations": 201,
   "machine": "phoebus",
   "models": {
-    "Gemini 4 Neon (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 146013,
-      "input_tokens": 32760,
-      "output_tokens": 2075,
-      "reasoning": 0
-    },
     "claude-sonnet-5-5": {
       "cache_creation": 1914825,
       "cache_read": 31560186,
       "input_tokens": 294,
       "output_tokens": 66326,
+      "reasoning": 0
+    },
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 515137,
+      "input_tokens": 207991,
+      "output_tokens": 5302,
       "reasoning": 0
     },
     "gpt-6-luna": {

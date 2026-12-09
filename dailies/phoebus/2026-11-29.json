@@ -3,16 +3,16 @@
   "date": "2026-11-29",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 621895,
-    "input_tokens": 144417,
-    "output_tokens": 7718,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 2489215,
-    "cache_read": 482921025,
-    "input_tokens": 483339,
-    "output_tokens": 581743,
+    "cache_read": 487467094,
+    "input_tokens": 1627822,
+    "output_tokens": 594495,
     "reasoning": 859
   },
   "generated_at": "2026-11-30T21:47:23-05:00",
@@ -25,13 +25,6 @@
       "cache_read": 0,
       "input_tokens": 0,
       "output_tokens": 0,
-      "reasoning": 0
-    },
-    "Gemini 4 Neon (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 266581,
-      "input_tokens": 30933,
-      "output_tokens": 3794,
       "reasoning": 0
     },
     "claude-fable-5-2": {
@@ -71,9 +64,23 @@
     },
     "gemini-3-flash-preview (estimated)": {
       "cache_creation": 0,
-      "cache_read": 355314,
-      "input_tokens": 113484,
-      "output_tokens": 3924,
+      "cache_read": 0,
+      "input_tokens": 7777,
+      "output_tokens": 314,
+      "reasoning": 0
+    },
+    "gemini-3.8-flash-n": {
+      "cache_creation": 0,
+      "cache_read": 1132213,
+      "input_tokens": 402617,
+      "output_tokens": 4151,
+      "reasoning": 0
+    },
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 3413856,
+      "input_tokens": 734089,
+      "output_tokens": 8287,
       "reasoning": 0
     },
     "gpt-5.6-sol": {

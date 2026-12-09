@@ -3,10 +3,10 @@
   "date": "2026-05-11",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 31680,
-    "input_tokens": 199,
-    "output_tokens": 3,
-    "reasoning": 296
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
@@ -47,13 +47,6 @@
       "input_tokens": 20346762,
       "output_tokens": 35897,
       "reasoning": 23092
-    },
-    "gemini-3-flash-preview (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 31680,
-      "input_tokens": 199,
-      "output_tokens": 3,
-      "reasoning": 296
     },
     "gemini-3.1-pro-preview": {
       "cache_creation": 0,

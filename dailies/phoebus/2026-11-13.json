@@ -3,16 +3,16 @@
   "date": "2026-11-13",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 2832002,
-    "input_tokens": 103727,
-    "output_tokens": 19399,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 4374070,
-    "cache_read": 622744544,
-    "input_tokens": 2764362,
-    "output_tokens": 1183421,
+    "cache_read": 629580943,
+    "input_tokens": 3460902,
+    "output_tokens": 1223963,
     "reasoning": 108107
   },
   "generated_at": "2026-11-14T22:27:51-05:00",
@@ -25,20 +25,6 @@
       "cache_read": 0,
       "input_tokens": 0,
       "output_tokens": 0,
-      "reasoning": 0
-    },
-    "Claude Opus 5.5 (Medium) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 1346646,
-      "input_tokens": 8939,
-      "output_tokens": 5959,
-      "reasoning": 0
-    },
-    "Orchestrator (Argon) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 645597,
-      "input_tokens": 35844,
-      "output_tokens": 9349,
       "reasoning": 0
     },
     "claude-fable-5-2": {
@@ -62,11 +48,32 @@
       "output_tokens": 715355,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "claude-opus-5-5-medium": {
       "cache_creation": 0,
-      "cache_read": 839759,
-      "input_tokens": 58944,
-      "output_tokens": 4091,
+      "cache_read": 3438149,
+      "input_tokens": 164113,
+      "output_tokens": 12009,
+      "reasoning": 0
+    },
+    "gemini-3.8-flash-n": {
+      "cache_creation": 0,
+      "cache_read": 2054460,
+      "input_tokens": 297489,
+      "output_tokens": 5421,
+      "reasoning": 0
+    },
+    "gemini-flash-worker-agy": {
+      "cache_creation": 0,
+      "cache_read": 84623,
+      "input_tokens": 92874,
+      "output_tokens": 1238,
+      "reasoning": 0
+    },
+    "gemini-pro-orchestrator-g1-pro": {
+      "cache_creation": 0,
+      "cache_read": 1259167,
+      "input_tokens": 142064,
+      "output_tokens": 21874,
       "reasoning": 0
     },
     "gpt-5.6-sol": {
