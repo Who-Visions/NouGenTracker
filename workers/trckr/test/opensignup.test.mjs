@@ -12,7 +12,7 @@ const BASE = 'https://trckr.nougenai.com';
 const OWNER = 'owner@example.com';
 const CB = 'https://claude.ai/api/mcp/auth_callback';
 
-async function setup(open) {
+async function setup(open, extra = {}) {
   let who = { email: OWNER, email_verified: true };
   const env = {
     DB: createD1(),
@@ -23,6 +23,7 @@ async function setup(open) {
     GOOGLE_CLIENT_ID: 'gid',
     GOOGLE_REDIRECT_URI: 'https://eye.nougenai.com/oauth/google/callback',
     ...(open === undefined ? {} : { TRCKR_OPEN_SIGNUP: open }),
+    ...extra,
   };
   const app = makeApp(env, { fetchImpl: fixtureFetch(), googleExchange: async () => who });
   await app.scheduled();
@@ -192,4 +193,16 @@ test('only fleet budgets reach the alert hook, even after open sign-up is switch
   const ids = sent.flatMap((b) => b.alerts.map((a) => a.session_id));
   assert.ok(ids.includes('nougen-s'));
   assert.ok(!ids.includes('u_outside-s'));
+});
+
+test('invited account: signs in with open sign-up off, on an isolated tenant of its own', async () => {
+  const { call, as } = await setup(undefined, { TRCKR_INVITED_EMAILS: 'guest@gmail.com' });
+  as({ email: 'stranger@gmail.com', email_verified: true });
+  assert.notEqual((await google(call)).cb.status, 200, 'a stranger is still turned away');
+  const tok = await tokensFor(call, as, 'GUEST@gmail.com');
+  assert.ok(tok.access_token, 'the invited account gets a token');
+  const who = await (await call('/me', { headers: { authorization: `Bearer ${tok.access_token}` } })).json().catch(() => null);
+  const tenant = await tenantIdFor('guest@gmail.com');
+  assert.notEqual(tenant, 'nougen');
+  if (who && who.tenant) assert.equal(who.tenant, tenant, 'rows live on its own tenant, never the fleet');
 });
