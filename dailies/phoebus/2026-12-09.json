@@ -15,7 +15,7 @@
     "output_tokens": 423138,
     "reasoning": 397
   },
-  "generated_at": "2026-12-10T03:34:33-05:00",
+  "generated_at": "2026-12-10T08:01:49-05:00",
   "generated_by": "claude-cli",
   "invocations": 1072,
   "machine": "phoebus",
@@ -43,10 +43,17 @@
     },
     "gpt-6-astra": {
       "cache_creation": 0,
-      "cache_read": 1609600,
-      "input_tokens": 194673,
-      "output_tokens": 10001,
-      "reasoning": 397
+      "cache_read": 918912,
+      "input_tokens": 133569,
+      "output_tokens": 6632,
+      "reasoning": 216
+    },
+    "gpt-6.2-sol": {
+      "cache_creation": 0,
+      "cache_read": 690688,
+      "input_tokens": 61104,
+      "output_tokens": 3369,
+      "reasoning": 181
     }
   },
   "partial": false,
@@ -101,7 +108,6 @@
     "01ec94a6b2877fc0",
     "02469f7980976a64",
     "02750f37882e5c01",
-    "02a603ebb9293507",
     "02a8fe17ede13890",
     "02b78a9ca60fb2c4",
     "02e223624b68f946",
@@ -151,7 +157,8 @@
     "0dd6e248efb0ba2e",
     "0df37f3b8e026914",
     "0e4c613b2bc9dca6",
-    "0e587e1310fe75c7"
+    "0e587e1310fe75c7",
+    "0e7dab25f50248e5"
   ],
   "sources": {
     "Antigravity (DB)": {
