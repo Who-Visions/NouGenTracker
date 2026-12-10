@@ -3,6 +3,7 @@
 import { repriceUnpriced } from './reprice.js';
 import { createAuth, sha256b64u } from './auth.js';
 import { priceTurn } from './engine.js';
+import { estimateMuseCache } from './museCache.js';
 import { accountingMeta } from './accounting.js';
 import { createMcp, TOOLS } from './mcp.js';
 import { fleetHistory, tenantHistory } from './history.js';
@@ -76,6 +77,7 @@ export function makeApp(env, deps = {}) {
       googleId: env.GOOGLE_CLIENT_ID,
       googleSecret: env.GOOGLE_CLIENT_SECRET,
       allowedEmails: env.TRCKR_ALLOWED_EMAILS,
+      invitedEmails: env.TRCKR_INVITED_EMAILS,
       signingSecret: await signingSecret(),
       googleRedirect: env.GOOGLE_REDIRECT_URI,
       googleExchange: deps.googleExchange,
@@ -150,7 +152,7 @@ export function makeApp(env, deps = {}) {
       try {
         const lane = String(t.lane || who.label).slice(0, 80);
         meta = accountingMeta(t, { lane, request_id: t.request_id ? String(t.request_id).slice(0, 200) : null, session_id: t.session_id ? String(t.session_id).slice(0, 200) : null, client: t.client ? String(t.client).slice(0, 60) : null });
-        p = await priceTurn(store, t);
+        p = await priceTurn(store, await estimateMuseCache(store, who.owner, { ...t, session_id: meta.session_id }));
         rec = await store.recordTurn(who.owner, meta, p);
       } catch (err) {
         out.push({ ok: false, request_id: t.request_id || null, error: String(err?.message || err).slice(0, 200) });

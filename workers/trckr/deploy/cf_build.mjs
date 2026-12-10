@@ -17,7 +17,13 @@ const WRANGLER = process.env.TRCKR_WRANGLER || 'wrangler@4';
 
 function wrangler(args, { capture = false } = {}) {
   console.log(`> wrangler ${args.join(' ')}`);
-  const out = execFileSync('npx', ['--yes', WRANGLER, ...args], {
+  // On Windows npx is a .cmd shim, which Node only runs through cmd.exe, and cmd.exe would
+  // re-parse the arguments. Run npm's own npx-cli.js with this node instead: no shell.
+  // Installs that keep npm elsewhere (Volta, Scoop) set TRCKR_NPX_CLI to its npx-cli.js.
+  const [cmd, pre] = process.platform === 'win32'
+    ? [process.execPath, [process.env.TRCKR_NPX_CLI || join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js')]]
+    : ['npx', []];
+  const out = execFileSync(cmd, [...pre, '--yes', WRANGLER, ...args], {
     cwd: root,
     env: process.env,
     stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
