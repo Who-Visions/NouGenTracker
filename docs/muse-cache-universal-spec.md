@@ -58,5 +58,5 @@ reconciling turn replacing old estimate in place, never double-count.
 Muse Spark 1.3, $1.25 input / $4.25 output / $0.15 cache-read per million,
 Dec 10 2026: total input 910,248,260; output 3,585,191;
 first_row_sum 752,797,956; chain_cached 119,166,346; chain_fresh 38,283,958.
-Proven floor 13.1% cached. Cached_point 871,814,931 (95.8%).
+Proven floor 13.1% cached. Cached_point 871,964,302 (95.794%; corrected 2026-12-11, was 871,814,931, +149,371 = total 910,248,260 − chain_fresh 38,283,958).
 Flat $1,153.05; cached cost $193.89; saved $959.16; savings share 83.2%.
