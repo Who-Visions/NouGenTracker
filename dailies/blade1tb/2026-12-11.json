@@ -15,11 +15,18 @@
     "output_tokens": 71249,
     "reasoning": 0
   },
-  "generated_at": "2026-12-11T18:55:47-05:00",
+  "generated_at": "2026-12-11T22:54:56-05:00",
   "generated_by": "claude-cli",
-  "invocations": 199,
+  "invocations": 200,
   "machine": "blade1tb",
   "models": {
+    "<synthetic>": {
+      "cache_creation": 0,
+      "cache_read": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "reasoning": 0
+    },
     "claude-sonnet-5-5": {
       "cache_creation": 2580678,
       "cache_read": 32054204,
@@ -33,7 +40,7 @@
     "Claude Code": {
       "cache_hit_ratio": 0.9255,
       "cache_write_tokens": 2580678,
-      "distinct_sessions": 25,
+      "distinct_sessions": 26,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
