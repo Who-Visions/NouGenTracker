@@ -1,0 +1,127 @@
+"""Batch-post backfilled turns to the trckr ingest endpoint.
+
+Reads one or more turn jsonl files, dedupes on (lane, request_id), sorts by `at`, and posts
+up to --batch turns per request (the endpoint limit is 500). Retries 5xx, 429 and network
+errors up to 4 attempts. Ingest is idempotent on (lane, request_id), so re-posting is safe.
+
+Per-item failures (ok:false) are written to readouts/trckr_backfill_errors.jsonl with the
+batch index, so the failure reason is kept.
+
+Usage:
+  python analysis/backfill_trckr_batch.py <in.jsonl> [<in2.jsonl> ...]
+  python analysis/backfill_trckr_batch.py <in.jsonl> --only 4,21,38,40   # retry specific batches
+
+Key: TRCKR_INGEST_KEY env var, else keymaker secret named by TRCKR_KEY_NAME.
+The key is never printed.
+"""
+import argparse
+import collections
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+URL = "https://trckr.nougenai.com/v1/turns"
+ERR_LOG = "readouts/trckr_backfill_errors.jsonl"
+ATTEMPTS = 4
+UA = "NouGenTracker-backfill/1.0"  # default urllib UA is blocked by Cloudflare (error 1010)
+
+sys.path.insert(0, "C:/Users/super/Outpost/NouGen/src")
+
+
+def load_key() -> str:
+    key = os.environ.get("TRCKR_INGEST_KEY")
+    if key:
+        return key
+    from nougen_shards.keymaker import get_secret
+    name = os.environ.get("TRCKR_KEY_NAME", "TRCKR_INGEST_KEY_WHOART_CLAUDE_CODE_20261207")
+    return get_secret(name)
+
+
+def read_turns(paths):
+    seen = set()
+    turns = []
+    for path in paths:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                if not line.strip():
+                    continue
+                t = json.loads(line)
+                k = (t.get("lane"), t.get("request_id"))
+                if k in seen:
+                    continue
+                seen.add(k)
+                turns.append(t)
+    turns.sort(key=lambda t: t.get("at") or "")
+    return turns
+
+
+def post(batch, key):
+    data = json.dumps(batch).encode()
+    last = None
+    for attempt in range(1, ATTEMPTS + 1):
+        req = urllib.request.Request(
+            URL,
+            data=data,
+            method="POST",
+            headers={
+                "Authorization": "Bearer " + key,
+                "Content-Type": "application/json",
+                "User-Agent": UA,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                return resp.status, json.loads(resp.read().decode())
+        except urllib.error.HTTPError as err:
+            last = err.code
+            if err.code < 500 and err.code != 429:
+                return err.code, None
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as err:
+            last = type(err).__name__
+        time.sleep(2 ** attempt)
+    return last, None
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("inputs", nargs="+")
+    ap.add_argument("--batch", type=int, default=500)
+    ap.add_argument("--only", default="", help="comma-separated batch indexes to post (retry failed batches)")
+    a = ap.parse_args()
+
+    only = {int(x) for x in a.only.split(",") if x.strip()} or None
+    turns = read_turns(a.inputs)
+    print(f"records to post: {len(turns)}")
+    key = load_key()
+
+    codes = collections.Counter()
+    results = collections.Counter()
+    os.makedirs(os.path.dirname(ERR_LOG), exist_ok=True)
+    with open(ERR_LOG, "w", encoding="utf-8") as err_log:
+        for i in range(0, len(turns), a.batch):
+            idx = i // a.batch
+            if only is not None and idx not in only:
+                continue
+            batch = turns[i:i + a.batch]
+            code, body = post(batch, key)
+            codes[code] += 1
+            if body is None:
+                print(f"batch {idx}: no usable response (last={code})")
+                continue
+            items = body.get("turns") or []
+            for item in items:
+                if item.get("ok"):
+                    results["ok"] += 1
+                else:
+                    results["err"] += 1
+                    err_log.write(json.dumps({"batch": idx, **item}) + "\n")
+    print(f"batch HTTP codes: {dict(codes)}")
+    print(f"per-turn results: {dict(results)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
