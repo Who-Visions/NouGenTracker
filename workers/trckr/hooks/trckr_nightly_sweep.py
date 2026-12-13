@@ -77,13 +77,20 @@ def summarize(turns):
 
 
 def load_key():
+    """TRCKR_INGEST_KEY from the env, else the Keymaker (NOUGEN_SHARDS_SRC points at its src dir)."""
     key = os.environ.get("TRCKR_INGEST_KEY")
     if key:
         return key
-    root = Path(os.environ.get("NOUGEN_SHARDS_SRC", Path.home() / "The Observatory" / "NouGen" / "nougenshards" / "src"))
-    sys.path.insert(0, str(root))
-    from nougen_shards.keymaker import get_secret  # noqa: E402
-
+    candidates = [os.environ.get("NOUGEN_SHARDS_SRC"), str(Path.home() / "The Observatory" / "NouGen" / "nougenshards" / "src")]
+    for root in candidates:
+        if root and (Path(root) / "nougen_shards").is_dir():
+            sys.path.insert(0, root)
+            break
+    try:
+        from nougen_shards.keymaker import get_secret  # noqa: E402
+    except ImportError:
+        print("no TRCKR_INGEST_KEY and the Keymaker is not importable: set TRCKR_INGEST_KEY or NOUGEN_SHARDS_SRC", file=sys.stderr)
+        return None
     return get_secret(os.environ.get("TRCKR_KEY_NAME", "TRCKR_INGEST_KEY"))
 
 
@@ -131,7 +138,10 @@ def main(argv=None):
     if args.dry_run:
         print(f"dry-run: {len(turns)} turns not posted")
         return 0
-    ok, bad = send(turns, load_key())
+    key = load_key()
+    if not key:
+        return 2
+    ok, bad = send(turns, key)
     print(f"posted={len(ok)} rejected_or_unsent={len(bad)}")
     return 1 if bad else 0
 
