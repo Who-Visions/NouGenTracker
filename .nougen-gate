@@ -1,0 +1,2 @@
+# Trckr hooks: stop hook, receipts, and the nightly sweep (fake local servers, no network)
+cd workers/trckr/hooks && python3 -m unittest test_trckr_stop_hook test_trckr_nightly_sweep
