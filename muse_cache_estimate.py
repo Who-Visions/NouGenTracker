@@ -37,7 +37,7 @@ def estimate_rows(rows):
 
 def chain_estimate(rows, root_agent_id=None, rates=None):
     """Universal method: rows dicts input_tokens/output_tokens/created_at/agent_id/message_id.
-    rates: dict input/output/cache_read dollars per million. Returns conservative scenarios and a heuristic point, never measured usage."""
+    rates: dict input/output/cache_read dollars per million. Returns floor/range/point + five money rows."""
     from collections import defaultdict
     by = defaultdict(list)
     for r in rows: by[r["agent_id"]].append(r)
@@ -53,13 +53,11 @@ def chain_estimate(rows, root_agent_id=None, rates=None):
     output = sum(r.get("output_tokens", 0) for r in rows)
     total_input = first_row_sum + chain_cached + chain_fresh
     inherited = first_row_sum - root_first
-    # A named root starts fresh in the point model. Without a root designation,
-    # don't assume any first row inherited cached context.
-    cached_point = chain_cached + (inherited if root_agent_id in by else 0)
+    cached_low, cached_high = chain_cached, chain_cached + inherited
+    # First input of an identified root is fresh in the point model.
+    # Without a known root, don't assume any first row was inherited.
+    cached_point = cached_high if root_agent_id in by else cached_low
     fresh_point = total_input - cached_point
-    # Lengths alone cannot prove that any overlapping tokens were cache-served,
-    # or rule out a prewarmed prefix. The endpoints are scenarios, not telemetry.
-    cached_low, cached_high = 0, total_input
     result = {
         "total_input": total_input, "output": output,
         "first_row_sum": first_row_sum, "root_first_input": root_first,
@@ -67,7 +65,11 @@ def chain_estimate(rows, root_agent_id=None, rates=None):
         "fresh_point": fresh_point, "cached_point": cached_point,
         "cached_low": cached_low, "cached_high": cached_high,
         "fresh_low": total_input - cached_high, "fresh_high": total_input - cached_low,
-        "proven_floor_pct": 0.0,
+        # Overlap inferred from token counts alone. Not proof of a cache
+        # hit: a compacted or rewritten context can be the same length.
+        "inferred_overlap_pct": round(chain_cached / total_input * 100, 3) if total_input else 0.0,
+        # The only bound the rows guarantee without cache telemetry.
+        "cached_floor": 0,
         "cached_point_pct": round(cached_point / total_input * 100, 3) if total_input else 0.0,
         "cache_estimated": 1,
     }
@@ -89,5 +91,7 @@ def chain_estimate(rows, root_agent_id=None, rates=None):
             "savings": round(flat - cc, 2),
             "savings_share_pct": round((flat-cc)/flat*100, 3) if flat else 0.0,
             "cost_range": [round(cached_cost(cached_high), 2), round(cached_cost(cached_low), 2)],
+            # Guaranteed ceiling: zero cached tokens, all input at the fresh rate.
+            "no_cache_cost": round(flat, 2),
         }
     return result

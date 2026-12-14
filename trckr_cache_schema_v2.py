@@ -19,7 +19,7 @@ SCHEMA_FIELDS = [
     "inherited_first_row_input", "chain_cached", "chain_fresh",
     # point / floor / range
     "fresh_point", "cached_point", "cached_point_pct",
-    "proven_floor_pct", "cached_low", "cached_high",
+    "inferred_overlap_pct", "cached_floor", "cached_low", "cached_high",
     "fresh_low", "fresh_high",
     # rates + five money rows
     "rate_input_per_million", "rate_output_per_million",
@@ -28,6 +28,7 @@ SCHEMA_FIELDS = [
     "money_cached_fresh_component", "money_cached_cached_component",
     "money_cached_output_component", "money_savings",
     "money_savings_share_pct", "money_cost_range_low", "money_cost_range_high",
+    "money_no_cache_cost",
 ]
 
 # Reversible DDL: additive columns only; rollback = drop these columns /
@@ -60,13 +61,11 @@ def chain_estimate(rows, root_agent_id=None, rates=None, provenance="",
     output = sum(r.get("output_tokens", 0) for r in rows)
     total_input = first_row_sum + chain_cached + chain_fresh
     inherited = first_row_sum - root_first
-    # A named root starts fresh in the point model. Without a root designation,
-    # don't assume any first row inherited cached context.
-    cached_point = chain_cached + (inherited if root_agent_id in by else 0)
+    cached_low, cached_high = chain_cached, chain_cached + inherited
+    # First input of an identified root is fresh in the point model.
+    # Without a known root, don't assume any first row was inherited.
+    cached_point = cached_high if root_agent_id in by else cached_low
     fresh_point = total_input - cached_point
-    # Lengths alone cannot prove that any overlapping tokens were cache-served,
-    # or rule out a prewarmed prefix. The endpoints are scenarios, not telemetry.
-    cached_low, cached_high = 0, total_input
     pct = lambda v: round(v / total_input * 100, 3) if total_input else 0.0
     rec = {
         "method": METHOD, "method_version": VERSION, "provenance": provenance,
@@ -81,7 +80,9 @@ def chain_estimate(rows, root_agent_id=None, rates=None, provenance="",
         "chain_cached": chain_cached, "chain_fresh": chain_fresh,
         "fresh_point": fresh_point, "cached_point": cached_point,
         "cached_point_pct": pct(cached_point),
-        "proven_floor_pct": pct(cached_low),
+        # Inferred from token counts, not proof of a cache hit.
+        "inferred_overlap_pct": pct(chain_cached),
+        "cached_floor": 0,
         "cached_low": cached_low, "cached_high": cached_high,
         "fresh_low": total_input - cached_high,
         "fresh_high": total_input - cached_low,
@@ -108,6 +109,8 @@ def chain_estimate(rows, root_agent_id=None, rates=None, provenance="",
             # range: high cached = low cost
             "money_cost_range_low": round(cost(cached_high), 2),
             "money_cost_range_high": round(cost(cached_low), 2),
+            # Guaranteed ceiling: zero cached, all input at the fresh rate.
+            "money_no_cache_cost": round(flat, 2),
         })
     assert set(rec) <= set(SCHEMA_FIELDS), set(rec) - set(SCHEMA_FIELDS)
     return rec

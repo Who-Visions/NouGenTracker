@@ -20,19 +20,17 @@ if __name__ == "__main__":
 
 from muse_cache_estimate import chain_estimate
 class TestChain(unittest.TestCase):
-    def test_cold_first_and_rewritten_context(self):
+    def test_single_first_prompt_is_fresh_in_point_estimate(self):
         row = {"agent_id": "root", "message_id": "1", "created_at": "t1", "input_tokens": 100_000}
-        rates = {"input": 1.25, "output": 4.25, "cache_read": 0.15}
-        first = chain_estimate([row], root_agent_id="root", rates=rates)
-        self.assertEqual(first["cached_point"], 0)
-        self.assertEqual(first["fresh_point"], 100_000)
-        self.assertEqual(first["cache_estimated"], 1)
-        later = chain_estimate([row, {**row, "message_id": "2", "created_at": "t2"}],
-                               root_agent_id="root", rates=rates)
-        self.assertEqual(later["cached_point"], 100_000)
-        self.assertEqual(later["cached_low"], 0)
-        self.assertEqual(later["proven_floor_pct"], 0.0)
-        self.assertLessEqual(later["cached_point"], later["cached_high"])
+        for root in ("root", None):
+            with self.subTest(root=root):
+                r = chain_estimate([row], root_agent_id=root)
+                self.assertEqual(r["cached_point"], 0)
+                self.assertEqual(r["fresh_point"], 100_000)
+                self.assertLessEqual(r["cached_low"], r["cached_point"])
+                self.assertLessEqual(r["cached_point"], r["cached_high"])
+                self.assertEqual(r["cached_floor"], 0)
+                self.assertEqual(r["cache_estimated"], 1)
 
     def test_example_components(self):
         # synthetic rows reproducing chain math: root 100->150->120, child 80->80
@@ -47,10 +45,29 @@ class TestChain(unittest.TestCase):
         self.assertEqual(r["chain_cached"],100+120+80)
         self.assertEqual(r["chain_fresh"],50)
         self.assertEqual(r["total_input"],530)
-        self.assertEqual(r["fresh_point"],150)
-        self.assertEqual(r["cached_point"],380)
-        self.assertEqual(r["cached_low"],0)
-        self.assertEqual(r["cached_high"],530)
-        self.assertEqual(r["fresh_low"],0); self.assertEqual(r["fresh_high"],530)
+        self.assertEqual(r["fresh_point"], 150)
+        self.assertEqual(r["cached_point"], 380)
+        self.assertEqual(r["cached_low"],300)
+        self.assertEqual(r["cached_high"],380)  # +inherited 80
+        self.assertEqual(r["fresh_low"],150); self.assertEqual(r["fresh_high"],230)
         self.assertIn("flat_cost",r["money"]); self.assertIn("cost_range",r["money"])
         self.assertEqual(len(r["money"]["cost_range"]),2)
+
+
+class TestNoCacheCeiling(unittest.TestCase):
+    def test_overlap_is_inferred_and_the_ceiling_is_the_flat_cost(self):
+        # One agent, 100k then 110k input. Equal-length overlap is not proof
+        # of a cache hit, so the guaranteed bound must allow zero cached.
+        rows = [
+            {"agent_id":"a","message_id":"1","created_at":"t1","input_tokens":100_000,"output_tokens":0},
+            {"agent_id":"a","message_id":"2","created_at":"t2","input_tokens":110_000,"output_tokens":0},
+        ]
+        r = chain_estimate(rows, root_agent_id="a",
+                           rates={"input": 1.25, "output": 4.25, "cache_read": 0.15})
+        self.assertNotIn("proven_floor_pct", r)
+        self.assertEqual(r["inferred_overlap_pct"], 47.619)
+        self.assertEqual(r["cached_floor"], 0)
+        self.assertEqual(r["money"]["cost_range"], [0.15, 0.15])
+        self.assertEqual(r["money"]["no_cache_cost"], 0.26)
+        self.assertGreaterEqual(r["money"]["no_cache_cost"], max(r["money"]["cost_range"]))
+
