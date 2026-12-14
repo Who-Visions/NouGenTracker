@@ -4,7 +4,7 @@ One estimated turn per (machine, day, model). request_id is deterministic
 (dailies:<machine>:<day>:<model>), so a re-run is idempotent. Days the ledger already has rows
 for are skipped, so live per-turn data is never double counted.
 
-Usage: python analysis/backfill_dailies.py ledger_snapshot.json [--post]
+Usage: python analysis/backfill_dailies.py ledger_snapshot.json [--post] [--machine=<name>]
 Key: TRCKR_INGEST_KEY env, else keymaker TRCKR_KEY_NAME (never printed).
 """
 import json, os, pathlib, sys, time, urllib.error, urllib.request
@@ -79,7 +79,8 @@ def post(batch, k):
 def main():
     ledger = {(r["mach"], r["d"]) for r in json.loads(pathlib.Path(sys.argv[1]).read_text())}
     turns = []
-    for mdir in sorted(p for p in ROOT.iterdir() if p.is_dir()):
+    only = next((a.split('=',1)[1] for a in sys.argv if a.startswith('--machine=')), None)
+    for mdir in sorted(p for p in ROOT.iterdir() if p.is_dir() and (only is None or p.name == only)):
         for f in sorted(mdir.glob("????-??-??.json")):
             if (mdir.name, f.stem) in ledger:
                 continue
