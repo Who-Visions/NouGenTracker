@@ -63,7 +63,11 @@ def chain_estimate(rows, root_agent_id=None, rates=None):
         "fresh_point": fresh_point, "cached_point": cached_point,
         "cached_low": cached_low, "cached_high": cached_high,
         "fresh_low": total_input - cached_high, "fresh_high": total_input - cached_low,
-        "proven_floor_pct": round(chain_cached / total_input * 100, 3) if total_input else 0.0,
+        # Overlap inferred from token counts alone. Not proof of a cache
+        # hit: a compacted or rewritten context can be the same length.
+        "inferred_overlap_pct": round(chain_cached / total_input * 100, 3) if total_input else 0.0,
+        # The only bound the rows guarantee without cache telemetry.
+        "cached_floor": 0,
         "cached_point_pct": round(cached_point / total_input * 100, 3) if total_input else 0.0,
         "cache_estimated": 1,
     }
@@ -85,5 +89,7 @@ def chain_estimate(rows, root_agent_id=None, rates=None):
             "savings": round(flat - cc, 2),
             "savings_share_pct": round((flat-cc)/flat*100, 3) if flat else 0.0,
             "cost_range": [round(cached_cost(cached_high), 2), round(cached_cost(cached_low), 2)],
+            # Guaranteed ceiling: zero cached tokens, all input at the fresh rate.
+            "no_cache_cost": round(flat, 2),
         }
     return result

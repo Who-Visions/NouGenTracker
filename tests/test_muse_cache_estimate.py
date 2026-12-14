@@ -40,3 +40,22 @@ class TestChain(unittest.TestCase):
         self.assertEqual(r["fresh_low"],150); self.assertEqual(r["fresh_high"],230)
         self.assertIn("flat_cost",r["money"]); self.assertIn("cost_range",r["money"])
         self.assertEqual(len(r["money"]["cost_range"]),2)
+
+
+class TestNoCacheCeiling(unittest.TestCase):
+    def test_overlap_is_inferred_and_the_ceiling_is_the_flat_cost(self):
+        # One agent, 100k then 110k input. Equal-length overlap is not proof
+        # of a cache hit, so the guaranteed bound must allow zero cached.
+        rows = [
+            {"agent_id":"a","message_id":"1","created_at":"t1","input_tokens":100_000,"output_tokens":0},
+            {"agent_id":"a","message_id":"2","created_at":"t2","input_tokens":110_000,"output_tokens":0},
+        ]
+        r = chain_estimate(rows, root_agent_id="a",
+                           rates={"input": 1.25, "output": 4.25, "cache_read": 0.15})
+        self.assertNotIn("proven_floor_pct", r)
+        self.assertEqual(r["inferred_overlap_pct"], 47.619)
+        self.assertEqual(r["cached_floor"], 0)
+        self.assertEqual(r["money"]["cost_range"], [0.15, 0.15])
+        self.assertEqual(r["money"]["no_cache_cost"], 0.26)
+        self.assertGreaterEqual(r["money"]["no_cache_cost"], max(r["money"]["cost_range"]))
+

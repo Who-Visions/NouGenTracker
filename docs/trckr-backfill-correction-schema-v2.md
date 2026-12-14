@@ -29,11 +29,12 @@ Fields: method, method_version, provenance, period_start/end,
 period_partial, lane, model, agent_count, row_count, root_agent_id,
 reconciles_key, cache_estimated, total_input, output_tokens,
 first_row_sum, root_first_input, inherited_first_row_input, chain_cached,
-chain_fresh, fresh_point, cached_point, cached_point_pct, proven_floor_pct,
+chain_fresh, fresh_point, cached_point, cached_point_pct, inferred_overlap_pct, cached_floor,
 cached_low, cached_high, fresh_low, fresh_high, rate_input/output/
 cache_read_per_million, money_flat_cost, money_cached_cost,
 money_cached_{fresh,cached,output}_component, money_savings,
-money_savings_share_pct, money_cost_range_low/high.
+money_savings_share_pct, money_cost_range_low/high, money_no_cache_cost
+(the guaranteed ceiling: zero cached tokens, all input at the fresh rate).
 Migration: ADD COLUMN only; corrections are reconciling rows with
 reconciles_key superseding prior estimate in place (never double-count);
 rollback = drop v2 columns or filter method_version IS NULL; v1 untouched.

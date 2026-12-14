@@ -19,7 +19,7 @@ SCHEMA_FIELDS = [
     "inherited_first_row_input", "chain_cached", "chain_fresh",
     # point / floor / range
     "fresh_point", "cached_point", "cached_point_pct",
-    "proven_floor_pct", "cached_low", "cached_high",
+    "inferred_overlap_pct", "cached_floor", "cached_low", "cached_high",
     "fresh_low", "fresh_high",
     # rates + five money rows
     "rate_input_per_million", "rate_output_per_million",
@@ -28,6 +28,7 @@ SCHEMA_FIELDS = [
     "money_cached_fresh_component", "money_cached_cached_component",
     "money_cached_output_component", "money_savings",
     "money_savings_share_pct", "money_cost_range_low", "money_cost_range_high",
+    "money_no_cache_cost",
 ]
 
 # Reversible DDL: additive columns only; rollback = drop these columns /
@@ -77,7 +78,9 @@ def chain_estimate(rows, root_agent_id=None, rates=None, provenance="",
         "chain_cached": chain_cached, "chain_fresh": chain_fresh,
         "fresh_point": fresh_point, "cached_point": cached_point,
         "cached_point_pct": pct(cached_point),
-        "proven_floor_pct": pct(chain_cached),
+        # Inferred from token counts, not proof of a cache hit.
+        "inferred_overlap_pct": pct(chain_cached),
+        "cached_floor": 0,
         "cached_low": cached_low, "cached_high": cached_high,
         "fresh_low": total_input - cached_high,
         "fresh_high": total_input - cached_low,
@@ -104,6 +107,8 @@ def chain_estimate(rows, root_agent_id=None, rates=None, provenance="",
             # range: high cached = low cost
             "money_cost_range_low": round(cost(cached_high), 2),
             "money_cost_range_high": round(cost(cached_low), 2),
+            # Guaranteed ceiling: zero cached, all input at the fresh rate.
+            "money_no_cache_cost": round(flat, 2),
         })
     assert set(rec) <= set(SCHEMA_FIELDS), set(rec) - set(SCHEMA_FIELDS)
     return rec

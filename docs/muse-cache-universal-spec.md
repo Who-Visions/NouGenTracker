@@ -28,7 +28,8 @@ Spawned-agent and root first rows count as cached re-reads (context built
 before period's first turn), not fresh. Do not add root first input to fresh.
 
 ## Proven floor and range
-- proven floor cached = `chain_cached / total_input`
+- inferred overlap = `chain_cached / total_input` (from token counts alone; not proof of a cache hit, since a compacted or rewritten context can be the same length)
+- guaranteed bound = zero cached tokens (`cached_floor`), cost ceiling = flat cost (`no_cache_cost`)
 - `cached_low = chain_cached`
 - `cached_high = chain_cached + inherited`, inherited = `first_row_sum - root_first_input`
 - `fresh_high = total_input - cached_low`

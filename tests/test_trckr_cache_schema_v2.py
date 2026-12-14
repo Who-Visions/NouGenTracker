@@ -44,5 +44,20 @@ class ChainV2(unittest.TestCase):
         with self.assertRaises(ValueError):
             chain_estimate([{"agent_id":"a","message_id":"1","created_at":"t","input_tokens":-1}])
 
+    def test_no_cache_ceiling_is_in_the_schema_and_equals_flat(self):
+        rows = [
+            {"agent_id":"a","message_id":"1","created_at":"t1","input_tokens":100_000,"output_tokens":0},
+            {"agent_id":"a","message_id":"2","created_at":"t2","input_tokens":110_000,"output_tokens":0},
+        ]
+        r = chain_estimate(rows, root_agent_id="a", rates=RATES, provenance="test")
+        self.assertNotIn("proven_floor_pct", SCHEMA_FIELDS)
+        for f in ("inferred_overlap_pct", "cached_floor", "money_no_cache_cost"):
+            self.assertIn(f, SCHEMA_FIELDS)
+        self.assertEqual(r["cached_floor"], 0)
+        self.assertEqual(r["money_no_cache_cost"], r["money_flat_cost"])
+        self.assertEqual(r["money_no_cache_cost"], 0.26)
+        self.assertGreaterEqual(r["money_no_cache_cost"], r["money_cost_range_high"])
+
+
 if __name__ == "__main__":
     unittest.main()
