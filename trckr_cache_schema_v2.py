@@ -7,7 +7,7 @@ Estimated, never provider-measured.
 from collections import defaultdict
 
 METHOD = "muse-cache-chain"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 SCHEMA_FIELDS = [
     # identity / provenance
@@ -59,10 +59,14 @@ def chain_estimate(rows, root_agent_id=None, rates=None, provenance="",
             chain_fresh += max(0, cur["input_tokens"] - prev["input_tokens"])
     output = sum(r.get("output_tokens", 0) for r in rows)
     total_input = first_row_sum + chain_cached + chain_fresh
-    fresh_point = chain_fresh
-    cached_point = total_input - chain_fresh  # corrected: NOT total-chain_cached-root etc.
     inherited = first_row_sum - root_first
-    cached_low, cached_high = chain_cached, chain_cached + inherited
+    # A named root starts fresh in the point model. Without a root designation,
+    # don't assume any first row inherited cached context.
+    cached_point = chain_cached + (inherited if root_agent_id in by else 0)
+    fresh_point = total_input - cached_point
+    # Lengths alone cannot prove that any overlapping tokens were cache-served,
+    # or rule out a prewarmed prefix. The endpoints are scenarios, not telemetry.
+    cached_low, cached_high = 0, total_input
     pct = lambda v: round(v / total_input * 100, 3) if total_input else 0.0
     rec = {
         "method": METHOD, "method_version": VERSION, "provenance": provenance,
@@ -77,7 +81,7 @@ def chain_estimate(rows, root_agent_id=None, rates=None, provenance="",
         "chain_cached": chain_cached, "chain_fresh": chain_fresh,
         "fresh_point": fresh_point, "cached_point": cached_point,
         "cached_point_pct": pct(cached_point),
-        "proven_floor_pct": pct(chain_cached),
+        "proven_floor_pct": pct(cached_low),
         "cached_low": cached_low, "cached_high": cached_high,
         "fresh_low": total_input - cached_high,
         "fresh_high": total_input - cached_low,
