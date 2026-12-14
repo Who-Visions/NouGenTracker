@@ -26,7 +26,6 @@ import hashlib
 import json
 import math
 import os
-import re
 import socket
 import statistics
 import subprocess
@@ -34,6 +33,8 @@ from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from tracker_machine import slugify_machine
 
 SCHEMA_VERSION = 3
 
@@ -136,12 +137,6 @@ TOKEN_FIELDS = (
 # Resolved exactly the way NouGenRelay resolves it, so one grep for a machine
 # name finds its commits, its handoffs and its dailies. Divergence here would
 # silently split one box's history in two.
-
-def slugify_machine(name: str) -> str:
-    """Lowercase, non-alphanumerics to hyphens, no trailing hyphen."""
-    slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
-    return slug or "unknown-machine"
-
 
 def resolve_machine() -> str:
     """NOUGEN_MACHINE wins; otherwise the hostname."""
