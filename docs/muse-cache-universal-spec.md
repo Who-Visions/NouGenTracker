@@ -1,5 +1,7 @@
 # Universal Muse Cache Estimation — Total Minus Estimated Re-reads
 
+> **2.1 supersedes the historical point/floor arithmetic below.** Prompt lengths are not cache receipts. The estimated point counts possible within-chain overlap plus assumed inherited first rows only when a root is identified; that root's first row is fresh in the point model. With no identified root, first rows are fresh in the estimate. The conservative scenarios cover zero cached to all input cached absent provider evidence; the compatible `proven_floor_pct` is zero. Historical examples below are not current estimates or measured usage.
+
 Teach any Muse how to count cache from context re-reads, using the total
 minus estimated re-reads method. Works for any Muse agent, any day, any
 lane, any model, as long as you have per-turn token rows.
