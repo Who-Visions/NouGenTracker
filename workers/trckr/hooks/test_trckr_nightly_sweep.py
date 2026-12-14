@@ -93,3 +93,17 @@ class Sweep(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_fallback_eastern_matches_zoneinfo():
+    """The no-tzdata fallback gives the same Eastern wall time as the IANA zone."""
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+    import trckr_nightly_sweep as sweep
+    fb, real = sweep._USEastern(), ZoneInfo("America/New_York")
+    t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    while t < datetime(2027, 1, 1, tzinfo=timezone.utc):
+        assert t.astimezone(fb).replace(tzinfo=None) == t.astimezone(real).replace(tzinfo=None), t
+        t += timedelta(minutes=30)
+    for naive in (datetime(2026, 12, 13, 23, 59), datetime(2026, 7, 4, 12, 0)):
+        assert naive.replace(tzinfo=fb).utcoffset() == naive.replace(tzinfo=real).utcoffset()
