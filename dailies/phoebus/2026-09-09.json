@@ -3,16 +3,16 @@
   "date": "2026-09-09",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 509410745,
-    "input_tokens": 270418,
-    "output_tokens": 125571,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 26380800,
-    "input_tokens": 529505,
-    "output_tokens": 28260,
+    "cache_read": 75847731,
+    "input_tokens": 13444168,
+    "output_tokens": 244635,
     "reasoning": 5559
   },
   "generated_at": "2026-09-23T11:51:00-04:00",
@@ -20,25 +20,18 @@
   "invocations": 855,
   "machine": "phoebus",
   "models": {
-    "claude-opus-4-6-thinking (estimated)": {
+    "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 16561050,
-      "input_tokens": 8180,
-      "output_tokens": 2747,
+      "cache_read": 5645024,
+      "input_tokens": 334263,
+      "output_tokens": 16316,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.8-flash-n": {
       "cache_creation": 0,
-      "cache_read": 491297088,
-      "input_tokens": 261691,
-      "output_tokens": 122823,
-      "reasoning": 0
-    },
-    "gemini-3.1-pro-low (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 1552607,
-      "input_tokens": 547,
-      "output_tokens": 1,
+      "cache_read": 43821907,
+      "input_tokens": 12580400,
+      "output_tokens": 200059,
       "reasoning": 0
     },
     "gpt-5.5": {

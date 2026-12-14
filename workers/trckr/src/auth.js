@@ -87,13 +87,16 @@ export async function tenantIdFor(email) {
   return `u_${(await sha256b64u(String(email).trim().toLowerCase())).slice(0, 16)}`;
 }
 
-export function createAuth({ base, googleId, googleSecret, allowedEmails, signingSecret, googleRedirect, googleExchange, openSignup = false, fleetTenant = 'nougen', now = () => Date.now() }) {
+export function createAuth({ base, googleId, googleSecret, allowedEmails, invitedEmails, signingSecret, googleRedirect, googleExchange, openSignup = false, fleetTenant = 'nougen', now = () => Date.now() }) {
   if (!signingSecret) throw new Error('TRCKR_SIGNING_SECRET is not set');
   const allowed = new Set(String(allowedEmails || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean));
   const isAllowed = (email) => typeof email === 'string' && allowed.has(email.toLowerCase());
+  // Invited accounts may sign in without open sign-up, but each on an isolated tenant of its own.
+  const invited = new Set(String(invitedEmails || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const isInvited = (email) => typeof email === 'string' && invited.has(email.toLowerCase());
   const looksLikeEmail = (email) => typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
   // Who may hold a session or token. Tokens are minted only after Google says the email is verified.
-  const canUse = (email) => isAllowed(email) || (!!openSignup && looksLikeEmail(email));
+  const canUse = (email) => isAllowed(email) || isInvited(email) || (!!openSignup && looksLikeEmail(email));
   // The tenant an account's rows live under: the fleet's for allowlisted accounts, its own otherwise.
   async function identity(email) {
     if (!canUse(email)) return null;

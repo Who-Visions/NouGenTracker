@@ -4,6 +4,7 @@
 import { normalizeModel, fmtUsd, modelCandidates } from './pricing/core.js';
 import { SOURCES, refreshAll } from './pricing/pool.js';
 import { priceTurn, resolvePrice } from './engine.js';
+import { estimateMuseCache } from './museCache.js';
 import { eastern } from './pages.js';
 import { sha256b64u } from './auth.js';
 import { createBudgets, budgetText } from './budget.js';
@@ -297,7 +298,7 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
       } catch (err) {
         return fail(String(err?.message || err));
       }
-      const p = await priceTurn(store, a);
+      const p = await priceTurn(store, await estimateMuseCache(store, tenant, a));
       let rec;
       try {
         rec = await store.recordTurn(tenant, meta, p);

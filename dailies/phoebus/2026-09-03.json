@@ -3,16 +3,16 @@
   "date": "2026-09-03",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 3542367,
-    "input_tokens": 42902,
-    "output_tokens": 16101,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 9700135,
-    "cache_read": 696502912,
-    "input_tokens": 577716,
-    "output_tokens": 1597879,
+    "cache_read": 702260277,
+    "input_tokens": 780800,
+    "output_tokens": 1629442,
     "reasoning": 33915
   },
   "generated_at": "2026-09-23T11:51:00-04:00",
@@ -41,11 +41,11 @@
       "output_tokens": 9,
       "reasoning": 0
     },
-    "claude-opus-4-6-thinking (estimated)": {
+    "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 3530133,
-      "input_tokens": 36755,
-      "output_tokens": 16098,
+      "cache_read": 5745131,
+      "input_tokens": 196937,
+      "output_tokens": 31560,
       "reasoning": 0
     },
     "claude-opus-5": {

@@ -3,16 +3,16 @@
   "date": "2026-12-02",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 738982,
-    "input_tokens": 112294,
-    "output_tokens": 29999,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 4387818,
-    "cache_read": 179247006,
-    "input_tokens": 1515,
-    "output_tokens": 461986,
+    "cache_read": 184706903,
+    "input_tokens": 946993,
+    "output_tokens": 542827,
     "reasoning": 0
   },
   "generated_at": "2026-12-03T20:31:02-05:00",
@@ -22,16 +22,9 @@
   "models": {
     "Gemini 4 Neon (High) (estimated)": {
       "cache_creation": 0,
-      "cache_read": 263340,
-      "input_tokens": 52171,
-      "output_tokens": 17392,
-      "reasoning": 0
-    },
-    "Gemini 4 Neon (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 405352,
-      "input_tokens": 25812,
-      "output_tokens": 10069,
+      "cache_read": 91217,
+      "input_tokens": 11391,
+      "output_tokens": 3848,
       "reasoning": 0
     },
     "claude-haiku-5-5": {
@@ -55,11 +48,18 @@
       "output_tokens": 248846,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-4-hydrogen-tiered-high": {
       "cache_creation": 0,
-      "cache_read": 70290,
-      "input_tokens": 34311,
-      "output_tokens": 2538,
+      "cache_read": 24364,
+      "input_tokens": 44412,
+      "output_tokens": 3938,
+      "reasoning": 0
+    },
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 5344316,
+      "input_tokens": 889675,
+      "output_tokens": 73055,
       "reasoning": 0
     }
   },

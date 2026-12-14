@@ -3,16 +3,16 @@
   "date": "2026-11-16",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 11425730,
-    "input_tokens": 889114,
-    "output_tokens": 92677,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 5159248,
-    "cache_read": 367548707,
-    "input_tokens": 2101,
-    "output_tokens": 916814,
+    "cache_read": 391886608,
+    "input_tokens": 3416449,
+    "output_tokens": 1043376,
     "reasoning": 0
   },
   "generated_at": "2026-11-17T23:52:47-05:00",
@@ -25,13 +25,6 @@
       "cache_read": 0,
       "input_tokens": 0,
       "output_tokens": 0,
-      "reasoning": 0
-    },
-    "Gemini 4 Hydrogen (Medium) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 910891,
-      "input_tokens": 33130,
-      "output_tokens": 10657,
       "reasoning": 0
     },
     "claude-fable-5-2": {
@@ -64,9 +57,23 @@
     },
     "gemini-3-flash-preview (estimated)": {
       "cache_creation": 0,
-      "cache_read": 10514839,
-      "input_tokens": 855984,
-      "output_tokens": 82020,
+      "cache_read": 2897218,
+      "input_tokens": 240438,
+      "output_tokens": 24687,
+      "reasoning": 0
+    },
+    "gemini-3.8-flash-n": {
+      "cache_creation": 0,
+      "cache_read": 16475385,
+      "input_tokens": 2783598,
+      "output_tokens": 80728,
+      "reasoning": 0
+    },
+    "gemini-4-hydrogen": {
+      "cache_creation": 0,
+      "cache_read": 4965298,
+      "input_tokens": 390312,
+      "output_tokens": 21147,
       "reasoning": 0
     }
   },
