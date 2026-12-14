@@ -7,7 +7,7 @@ Estimated, never provider-measured.
 from collections import defaultdict
 
 METHOD = "muse-cache-chain"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 SCHEMA_FIELDS = [
     # identity / provenance
@@ -60,10 +60,12 @@ def chain_estimate(rows, root_agent_id=None, rates=None, provenance="",
             chain_fresh += max(0, cur["input_tokens"] - prev["input_tokens"])
     output = sum(r.get("output_tokens", 0) for r in rows)
     total_input = first_row_sum + chain_cached + chain_fresh
-    fresh_point = chain_fresh
-    cached_point = total_input - chain_fresh  # corrected: NOT total-chain_cached-root etc.
     inherited = first_row_sum - root_first
     cached_low, cached_high = chain_cached, chain_cached + inherited
+    # First input of an identified root is fresh in the point model.
+    # Without a known root, don't assume any first row was inherited.
+    cached_point = cached_high if root_agent_id in by else cached_low
+    fresh_point = total_input - cached_point
     pct = lambda v: round(v / total_input * 100, 3) if total_input else 0.0
     rec = {
         "method": METHOD, "method_version": VERSION, "provenance": provenance,
