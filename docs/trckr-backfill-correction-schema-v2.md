@@ -1,5 +1,7 @@
 # Trckr Backfill Correction + Schema v2 — 2026-12-11 ~05:09 ET
 
+> **2.1 supersedes the historical point/floor arithmetic below.** Prompt lengths are not cache receipts. The estimated point counts possible within-chain overlap plus assumed inherited first rows only when a root is identified; that root's first row is fresh in the point model. With no identified root, first rows are fresh in the estimate. The conservative scenarios cover zero cached to all input cached absent provider evidence; the compatible `proven_floor_pct` is zero. Historical examples below are not current estimates or measured usage.
+
 Dave: correct your backfills and expand schema.
 
 ## Correction 1 — cached_point arithmetic (verified from rows' aggregates)
