@@ -4,8 +4,10 @@ Reads one or more turn jsonl files, dedupes on (lane, request_id), sorts by `at`
 up to --batch turns per request (the endpoint limit is 500). Retries 5xx, 429 and network
 errors up to 4 attempts. Ingest is idempotent on (lane, request_id), so re-posting is safe.
 
-Per-item failures (ok:false) are written to readouts/trckr_backfill_errors.jsonl with the
-batch index, so the failure reason is kept.
+Failures are appended to readouts/trckr_backfill_errors.jsonl (never truncated, so a partial
+--only retry cannot erase earlier failures): per-item ok:false results with the batch index, and
+a batch-level record when a batch got no usable response. Each run starts with a run marker line.
+Exit status is 1 if any selected turn was not accepted, else 0.
 
 Usage:
   python analysis/backfill_trckr_batch.py <in.jsonl> [<in2.jsonl> ...]
@@ -100,7 +102,10 @@ def main() -> int:
     codes = collections.Counter()
     results = collections.Counter()
     os.makedirs(os.path.dirname(ERR_LOG), exist_ok=True)
-    with open(ERR_LOG, "w", encoding="utf-8") as err_log:
+    failed_batches = 0
+    with open(ERR_LOG, "a", encoding="utf-8") as err_log:
+        err_log.write(json.dumps({"run": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                  "only": sorted(only) if only is not None else None}) + "\n")
         for i in range(0, len(turns), a.batch):
             idx = i // a.batch
             if only is not None and idx not in only:
@@ -110,8 +115,16 @@ def main() -> int:
             codes[code] += 1
             if body is None:
                 print(f"batch {idx}: no usable response (last={code})")
+                failed_batches += 1
+                err_log.write(json.dumps({"batch": idx, "ok": False,
+                                          "error": f"no usable response (last={code})",
+                                          "turns": len(batch)}) + "\n")
                 continue
             items = body.get("turns") or []
+            if len(items) < len(batch):
+                failed_batches += 1
+                err_log.write(json.dumps({"batch": idx, "ok": False,
+                                          "error": f"response covered {len(items)} of {len(batch)} turns"}) + "\n")
             for item in items:
                 if item.get("ok"):
                     results["ok"] += 1
@@ -120,6 +133,9 @@ def main() -> int:
                     err_log.write(json.dumps({"batch": idx, **item}) + "\n")
     print(f"batch HTTP codes: {dict(codes)}")
     print(f"per-turn results: {dict(results)}")
+    if failed_batches or results["err"]:
+        print(f"INCOMPLETE: {failed_batches} batch(es) failed, {results['err']} turn(s) rejected; see {ERR_LOG}")
+        return 1
     return 0
 
 
