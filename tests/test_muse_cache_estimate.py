@@ -20,6 +20,18 @@ if __name__ == "__main__":
 
 from muse_cache_estimate import chain_estimate
 class TestChain(unittest.TestCase):
+    def test_single_first_prompt_is_fresh_in_point_estimate(self):
+        row = {"agent_id": "root", "message_id": "1", "created_at": "t1", "input_tokens": 100_000}
+        for root in ("root", None):
+            with self.subTest(root=root):
+                r = chain_estimate([row], root_agent_id=root)
+                self.assertEqual(r["cached_point"], 0)
+                self.assertEqual(r["fresh_point"], 100_000)
+                self.assertLessEqual(r["cached_low"], r["cached_point"])
+                self.assertLessEqual(r["cached_point"], r["cached_high"])
+                self.assertEqual(r["cached_floor"], 0)
+                self.assertEqual(r["cache_estimated"], 1)
+
     def test_example_components(self):
         # synthetic rows reproducing chain math: root 100->150->120, child 80->80
         rows=[
@@ -33,8 +45,8 @@ class TestChain(unittest.TestCase):
         self.assertEqual(r["chain_cached"],100+120+80)
         self.assertEqual(r["chain_fresh"],50)
         self.assertEqual(r["total_input"],530)
-        self.assertEqual(r["fresh_point"],50)
-        self.assertEqual(r["cached_point"],480)
+        self.assertEqual(r["fresh_point"], 150)
+        self.assertEqual(r["cached_point"], 380)
         self.assertEqual(r["cached_low"],300)
         self.assertEqual(r["cached_high"],380)  # +inherited 80
         self.assertEqual(r["fresh_low"],150); self.assertEqual(r["fresh_high"],230)
