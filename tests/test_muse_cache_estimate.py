@@ -20,6 +20,20 @@ if __name__ == "__main__":
 
 from muse_cache_estimate import chain_estimate
 class TestChain(unittest.TestCase):
+    def test_cold_first_and_rewritten_context(self):
+        row = {"agent_id": "root", "message_id": "1", "created_at": "t1", "input_tokens": 100_000}
+        rates = {"input": 1.25, "output": 4.25, "cache_read": 0.15}
+        first = chain_estimate([row], root_agent_id="root", rates=rates)
+        self.assertEqual(first["cached_point"], 0)
+        self.assertEqual(first["fresh_point"], 100_000)
+        self.assertEqual(first["cache_estimated"], 1)
+        later = chain_estimate([row, {**row, "message_id": "2", "created_at": "t2"}],
+                               root_agent_id="root", rates=rates)
+        self.assertEqual(later["cached_point"], 100_000)
+        self.assertEqual(later["cached_low"], 0)
+        self.assertEqual(later["proven_floor_pct"], 0.0)
+        self.assertLessEqual(later["cached_point"], later["cached_high"])
+
     def test_example_components(self):
         # synthetic rows reproducing chain math: root 100->150->120, child 80->80
         rows=[
@@ -33,10 +47,10 @@ class TestChain(unittest.TestCase):
         self.assertEqual(r["chain_cached"],100+120+80)
         self.assertEqual(r["chain_fresh"],50)
         self.assertEqual(r["total_input"],530)
-        self.assertEqual(r["fresh_point"],50)
-        self.assertEqual(r["cached_point"],480)
-        self.assertEqual(r["cached_low"],300)
-        self.assertEqual(r["cached_high"],380)  # +inherited 80
-        self.assertEqual(r["fresh_low"],150); self.assertEqual(r["fresh_high"],230)
+        self.assertEqual(r["fresh_point"],150)
+        self.assertEqual(r["cached_point"],380)
+        self.assertEqual(r["cached_low"],0)
+        self.assertEqual(r["cached_high"],530)
+        self.assertEqual(r["fresh_low"],0); self.assertEqual(r["fresh_high"],530)
         self.assertIn("flat_cost",r["money"]); self.assertIn("cost_range",r["money"])
         self.assertEqual(len(r["money"]["cost_range"]),2)
