@@ -4,6 +4,20 @@ from trckr_cache_schema_v2 import chain_estimate, SCHEMA_FIELDS
 RATES = {"input": 1.25, "output": 4.25, "cache_read": 0.15}
 
 class ChainV2(unittest.TestCase):
+    def test_cold_first_and_rewritten_context(self):
+        row = {"agent_id": "root", "message_id": "1", "created_at": "t1", "input_tokens": 100_000}
+        rates = {"input": 1.25, "output": 4.25, "cache_read": 0.15}
+        first = chain_estimate([row], root_agent_id="root", rates=rates)
+        self.assertEqual(first["cached_point"], 0)
+        self.assertEqual(first["fresh_point"], 100_000)
+        self.assertEqual(first["cache_estimated"], 1)
+        later = chain_estimate([row, {**row, "message_id": "2", "created_at": "t2"}],
+                               root_agent_id="root", rates=rates)
+        self.assertEqual(later["cached_point"], 100_000)
+        self.assertEqual(later["cached_low"], 0)
+        self.assertEqual(later["proven_floor_pct"], 0.0)
+        self.assertLessEqual(later["cached_point"], later["cached_high"])
+
     def test_dec10_example_corrected(self):
         # Reconstruct aggregates via synthetic rows matching example sums:
         # root first 149371? No: example aggregates only; verify formula directly.
@@ -26,12 +40,11 @@ class ChainV2(unittest.TestCase):
         self.assertEqual(r["chain_cached"], 100+120+80)
         self.assertEqual(r["chain_fresh"], 50)
         self.assertEqual(r["total_input"], 530)
-        self.assertEqual(r["fresh_point"], 50)
-        self.assertEqual(r["cached_point"], 480)
-        self.assertEqual((r["cached_low"], r["cached_high"]), (300, 380))
-        self.assertEqual((r["fresh_low"], r["fresh_high"]), (150, 230))
-        # cached_point exceeds cached_high by root_first, by design
-        self.assertEqual(r["cached_point"] - r["cached_high"], 100)
+        self.assertEqual(r["fresh_point"], 150)
+        self.assertEqual(r["cached_point"], 380)
+        self.assertEqual((r["cached_low"], r["cached_high"]), (0, 530))
+        self.assertEqual((r["fresh_low"], r["fresh_high"]), (0, 530))
+        self.assertEqual(r["proven_floor_pct"], 0.0)
         for f in ("money_flat_cost","money_cached_cost","money_savings",
                   "money_savings_share_pct","money_cost_range_low","money_cost_range_high"):
             self.assertIn(f, r)
