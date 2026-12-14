@@ -37,7 +37,7 @@ def estimate_rows(rows):
 
 def chain_estimate(rows, root_agent_id=None, rates=None):
     """Universal method: rows dicts input_tokens/output_tokens/created_at/agent_id/message_id.
-    rates: dict input/output/cache_read dollars per million. Returns floor/range/point + five money rows."""
+    rates: dict input/output/cache_read dollars per million. Returns conservative scenarios and a heuristic point, never measured usage."""
     from collections import defaultdict
     by = defaultdict(list)
     for r in rows: by[r["agent_id"]].append(r)
@@ -52,10 +52,14 @@ def chain_estimate(rows, root_agent_id=None, rates=None):
             chain_fresh += max(0, cur["input_tokens"] - prev["input_tokens"])
     output = sum(r.get("output_tokens", 0) for r in rows)
     total_input = first_row_sum + chain_cached + chain_fresh
-    fresh_point = chain_fresh
-    cached_point = total_input - chain_fresh
     inherited = first_row_sum - root_first
-    cached_low, cached_high = chain_cached, chain_cached + inherited
+    # A named root starts fresh in the point model. Without a root designation,
+    # don't assume any first row inherited cached context.
+    cached_point = chain_cached + (inherited if root_agent_id in by else 0)
+    fresh_point = total_input - cached_point
+    # Lengths alone cannot prove that any overlapping tokens were cache-served,
+    # or rule out a prewarmed prefix. The endpoints are scenarios, not telemetry.
+    cached_low, cached_high = 0, total_input
     result = {
         "total_input": total_input, "output": output,
         "first_row_sum": first_row_sum, "root_first_input": root_first,
@@ -63,7 +67,7 @@ def chain_estimate(rows, root_agent_id=None, rates=None):
         "fresh_point": fresh_point, "cached_point": cached_point,
         "cached_low": cached_low, "cached_high": cached_high,
         "fresh_low": total_input - cached_high, "fresh_high": total_input - cached_low,
-        "proven_floor_pct": round(chain_cached / total_input * 100, 3) if total_input else 0.0,
+        "proven_floor_pct": 0.0,
         "cached_point_pct": round(cached_point / total_input * 100, 3) if total_input else 0.0,
         "cache_estimated": 1,
     }
