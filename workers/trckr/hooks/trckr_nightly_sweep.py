@@ -20,15 +20,53 @@ import socket
 import sys
 import time
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import trckr_stop_hook as hook  # noqa: E402  (same directory)
 
-ET = ZoneInfo("America/New_York")
+
+
+class _USEastern(tzinfo):
+    """US Eastern from the federal DST rule (2nd Sunday of March to 1st Sunday of
+    November, 2 AM local). Used only when the IANA database is missing, as on a
+    stock Windows Python without the tzdata package."""
+
+    @staticmethod
+    def _dst_bounds_utc(year):
+        mar = datetime(year, 3, 8) + timedelta(days=(6 - datetime(year, 3, 8).weekday()) % 7)
+        nov = datetime(year, 11, 1) + timedelta(days=(6 - datetime(year, 11, 1).weekday()) % 7)
+        return (mar + timedelta(hours=7)).replace(tzinfo=timezone.utc), (nov + timedelta(hours=6)).replace(tzinfo=timezone.utc)
+
+    def _is_dst_utc(self, u):
+        start, end = self._dst_bounds_utc(u.year)
+        return start <= u < end
+
+    def utcoffset(self, dt):
+        local = dt.replace(tzinfo=None)
+        start, end = self._dst_bounds_utc(local.year)
+        start_l, end_l = start.replace(tzinfo=None) - timedelta(hours=5), end.replace(tzinfo=None) - timedelta(hours=4)
+        return timedelta(hours=-4) if start_l <= local < end_l else timedelta(hours=-5)
+
+    def dst(self, dt):
+        return self.utcoffset(dt) + timedelta(hours=5)
+
+    def tzname(self, dt):
+        return "EDT" if self.dst(dt) else "EST"
+
+    def fromutc(self, dt):
+        u = dt.replace(tzinfo=timezone.utc)
+        off = timedelta(hours=-4) if self._is_dst_utc(u) else timedelta(hours=-5)
+        return (dt + off).replace(tzinfo=self)
+
+
+try:
+    ET = ZoneInfo("America/New_York")
+except ZoneInfoNotFoundError:
+    ET = _USEastern()
 PROJECTS = Path(os.environ.get("CLAUDE_PROJECTS_DIR", Path.home() / ".claude" / "projects"))
 
 

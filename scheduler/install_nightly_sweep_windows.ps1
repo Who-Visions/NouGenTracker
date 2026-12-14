@@ -2,6 +2,8 @@
 # TRCKR_LANE here must match the live Stop hook's lane on this box (default <hostname>-claude-code).
 param([string]$ShardsSrc = 'C:\Users\super\Outpost\NouGen\src', [string]$Lane = '')
 $py = (Get-Command python).Source
+# Stock Windows Python has no IANA zone data; give the sweep America/New_York.
+& $py -m pip install --user --quiet 'tzdata>=2024.1'
 $script = Join-Path (Split-Path $PSScriptRoot -Parent) 'workers\trckr\hooks\trckr_nightly_sweep.py'
 $logDir = Join-Path $env:USERPROFILE '.claude\trckr'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
