@@ -1200,7 +1200,9 @@ def load_cache(cache_path: Path = None) -> tuple[dict, bool]:
         stat = path.stat()
     except OSError:
         return _read_cache(path)
-    key = (str(path), stat.st_mtime_ns, stat.st_size, get_ttl_hours())
+    # The time slot expires the memo, so is_valid cannot outlive the TTL.
+    slot = int(time.time() // max(1.0, float(os.environ.get("NOUGEN_PRICING_MEMO_S") or 60)))
+    key = (str(path), stat.st_mtime_ns, stat.st_size, get_ttl_hours(), slot)
     if _LOAD_MEMO is None or _LOAD_MEMO[0] != key:
         _LOAD_MEMO = (key, _read_cache(path))
     models, is_valid = _LOAD_MEMO[1]
