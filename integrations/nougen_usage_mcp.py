@@ -178,7 +178,7 @@ def run_tracker(args: List[str], key: str) -> Tuple[str, float]:
 _NUM = r"[\d,]+"
 _MACHINE_ROW = re.compile(
     rf"^\s+(?P<machine>[a-z0-9][\w.-]*)\s+(?P<input>{_NUM})\s+"
-    rf"(?P<output>{_NUM})\s*(?P<cache>{_NUM})\s+\$(?P<spend>[\d,.]+)\s*$")
+    rf"(?P<output>{_NUM})\s*(?P<cache>{_NUM})(?:\s+\$(?P<spend>[\d,.]+))?\s*$")
 _MODEL_ROW = re.compile(r"^\s+\$(?P<spend>[\d,.]+)\s+(?P<model>\S+)")
 _DAY_ROW = re.compile(
     rf"^(?P<day>\d{{4}}-\d{{2}}-\d{{2}})\s+(?P<input>{_NUM})\s+"
@@ -240,7 +240,7 @@ def parse_machines(text: str) -> List[Dict[str, Any]]:
                 "input_tokens": _int(match["input"]),
                 "output_tokens": _int(match["output"]),
                 "cache_read_tokens": _int(match["cache"]),
-                "spend_usd": _float(match["spend"]),
+                "spend_usd": _float(match["spend"]) if match["spend"] else None,
             })
     return machines
 
@@ -354,7 +354,10 @@ def tool_fleet_usage(days: Optional[int] = None) -> Tuple[str, Dict[str, Any]]:
     return _result(
         block, {"scope": "fleet", "days": days, "machines": machines,
                 "machine_count": len(machines), **context,
-                "total_spend_usd": round(sum(m["spend_usd"] for m in machines), 2),
+                # The current report has no per-machine dollars: unknown is null, not $0.
+                "total_spend_usd": (round(sum(m["spend_usd"] for m in machines), 2)
+                                    if machines and all(m["spend_usd"] is not None for m in machines)
+                                    else None),
                 "models": parse_models(block),
                 "estimated_sources": estimated_note(block),
                 "caveat": ("Only machines that have PUBLISHED appear here. A "
