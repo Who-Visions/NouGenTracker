@@ -157,8 +157,6 @@ def run_tracker(args: List[str], key: str) -> Tuple[str, float]:
             [sys.executable, "token_tracker.py", *args], cwd=str(root),
             capture_output=True, text=True, timeout=SCAN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        if timeout < SCAN_TIMEOUT_S:
-            _refresh_async(args, key)
         raise TrackerError(
             f"the tracker scan exceeded {SCAN_TIMEOUT_S}s. Raise "
             "NOUGEN_USAGE_TIMEOUT, or ask for a shorter window.")
