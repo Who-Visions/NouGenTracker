@@ -1185,7 +1185,29 @@ def parse_openai_pricing(text: str) -> dict:
 
 # --- Cache Management & Temporal Integrity -----------------------------------
 
+_LOAD_MEMO: tuple | None = None
+
+
 def load_cache(cache_path: Path = None) -> tuple[dict, bool]:
+    """Cached pricing data, re-parsed only when the file changes.
+
+    price_for() calls this once per row; parsing the JSON each time cost more
+    than reading the logs.
+    """
+    global _LOAD_MEMO
+    path = cache_path or get_cache_path()
+    try:
+        stat = path.stat()
+    except OSError:
+        return _read_cache(path)
+    key = (str(path), stat.st_mtime_ns, stat.st_size, get_ttl_hours())
+    if _LOAD_MEMO is None or _LOAD_MEMO[0] != key:
+        _LOAD_MEMO = (key, _read_cache(path))
+    models, is_valid = _LOAD_MEMO[1]
+    return (dict(models), is_valid)
+
+
+def _read_cache(cache_path: Path = None) -> tuple[dict, bool]:
     """Load cached pricing data. Returns (models_dict, is_valid_bool)."""
     global _MEMORY_CACHE, _MEMORY_QUARANTINED, _MEMORY_SCHEDULES, _MEMORY_HISTORY, _MEMORY_FETCHED_AT
 

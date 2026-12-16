@@ -102,6 +102,10 @@ def tracker_dir() -> Optional[Path]:
         return Path(explicit)
     home = Path.home()
     for candidate in (
+        # The publisher clone rebases on every run, so it holds every
+        # machine's dailies. A work checkout falls behind and makes live
+        # machines read as stale.
+        home / ".nougen" / "tracker-publish",
         home / "Watchtower" / "NouGen" / "NouGenTracker",
         home / "The Observatory" / "NouGenTracker",
         home / "Outpost" / "NouGenTracker",
@@ -153,6 +157,8 @@ def run_tracker(args: List[str], key: str) -> Tuple[str, float]:
             [sys.executable, "token_tracker.py", *args], cwd=str(root),
             capture_output=True, text=True, timeout=SCAN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
+        if timeout < SCAN_TIMEOUT_S:
+            _refresh_async(args, key)
         raise TrackerError(
             f"the tracker scan exceeded {SCAN_TIMEOUT_S}s. Raise "
             "NOUGEN_USAGE_TIMEOUT, or ask for a shorter window.")
