@@ -36,7 +36,8 @@ def test_unknown_model_falls_back_to_estimate():
 
 
 def test_estimated_suffix_is_stripped_before_lookup():
-    assert tt.price_for("gemini-3-flash-preview (estimated)")[3] == tt.DOC
+    # The catalog marks multimodal models "doc-text-only": still a documented rate.
+    assert tt.price_for("gemini-3-flash-preview (estimated)")[3] in (tt.DOC, "doc-text-only")
 
 
 def test_model_bill_prices_cache_read_cheaper_than_input():
