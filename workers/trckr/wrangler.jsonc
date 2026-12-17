@@ -24,7 +24,7 @@
   ],
   "vars": {
     "PUBLIC_BASE_URL": "https://trckr.nougenai.com",
-    "TRCKR_ALLOWED_EMAILS": "whoentertains@gmail.com,dave@whovisions.com,superdavewho@gmail.com,contact@whovisions.com",
+    "TRCKR_ALLOWED_EMAILS": "whoentertains@gmail.com,dave@whovisions.com,superdavewho@gmail.com,contact@whovisions.com,nougenai@gmail.com,tmeralus@gmail.com",
     // Invited accounts sign in on an isolated tenant of their own (never the fleet's rows).
     "TRCKR_INVITED_EMAILS": "syntvxbytez@gmail.com",
     "TRCKR_TENANT": "nougen",

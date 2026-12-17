@@ -6,6 +6,9 @@
 # Forward-tracking proxy (fleet/fleet_usage_proxy.py) needs:
 requests>=2.28
 
+# Windows Python ships no IANA zone data; the nightly sweep needs America/New_York.
+tzdata>=2024.1; sys_platform == "win32"
+
 # Optional — the vendored C4AI token-counter (tokenizer distribution stats).
 # Lazily imported; only needed if you use that feature:
 # transformers>=4.30

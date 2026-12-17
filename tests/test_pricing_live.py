@@ -670,3 +670,22 @@ def test_validated_day_hostile_getattribute_neither_moves_nor_crashes():
             raise RuntimeError("boom")
 
     _vd_assert_day(RaisingGetAttr(2026, 11, 30), _VD_OLD)
+
+
+def test_reset_process_state_drops_load_memo(clean_resolver_state):
+    """A reset must not leave load_cache() serving an emptied, still-valid result."""
+    import datetime
+    import json
+
+    clean_resolver_state.write_text(json.dumps({
+        "fetched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "models": {"m-test": [1.0, 2.0, 0.1]},
+    }), encoding="utf-8")
+
+    models, is_valid = pricing_live.load_cache()
+    assert is_valid and "m-test" in models
+
+    pricing_live.reset_process_state()
+
+    models, is_valid = pricing_live.load_cache()
+    assert is_valid and "m-test" in models

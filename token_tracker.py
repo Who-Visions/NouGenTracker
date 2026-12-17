@@ -763,12 +763,29 @@ def cols(d):
             d["cache_creation_input_tokens"], d["cache_read_input_tokens"], d["reasoning_tokens"])
 
 # --- Parse Claude Code Logs ---
+def files_in_window(paths):
+    """Drop logs last written before the window: they cannot hold rows inside it.
+
+    A day of slack covers clock skew; an unreadable stat keeps the file.
+    """
+    floor = (CUTOFF - timedelta(days=1)).timestamp()
+    kept = []
+    for path in paths:
+        try:
+            if os.path.getmtime(path) < floor:
+                continue
+        except OSError:
+            pass
+        kept.append(path)
+    return kept
+
+
 def parse_claude():
     # Sorted, because this parser dedupes by requestId across every file and
     # the FIRST copy of a duplicated id is the one counted — and therefore the
     # one whose timestamp decides which day it lands on. glob returns
     # filesystem order, which differs between machines.
-    files = sorted(glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True))
+    files = sorted(files_in_window(glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True)))
     by_day = defaultdict(lambda: defaultdict(int))
     by_model = defaultdict(lambda: defaultdict(int))
     totals = defaultdict(int)

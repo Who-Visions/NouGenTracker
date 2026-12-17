@@ -29,6 +29,7 @@ Hardened Pricing Pipeline Contract:
      Gemini: https://ai.google.dev/gemini-api/docs/pricing
 """
 
+import time
 import datetime
 import decimal
 from decimal import Decimal, ROUND_HALF_EVEN
@@ -1185,7 +1186,31 @@ def parse_openai_pricing(text: str) -> dict:
 
 # --- Cache Management & Temporal Integrity -----------------------------------
 
+_LOAD_MEMO: tuple | None = None
+
+
 def load_cache(cache_path: Path = None) -> tuple[dict, bool]:
+    """Cached pricing data, re-parsed only when the file changes.
+
+    price_for() calls this once per row; parsing the JSON each time cost more
+    than reading the logs.
+    """
+    global _LOAD_MEMO
+    path = cache_path or get_cache_path()
+    try:
+        stat = path.stat()
+    except OSError:
+        return _read_cache(path)
+    # The time slot expires the memo, so is_valid cannot outlive the TTL.
+    slot = int(time.time() // max(1.0, float(os.environ.get("NOUGEN_PRICING_MEMO_S") or 60)))
+    key = (str(path), stat.st_mtime_ns, stat.st_size, get_ttl_hours(), slot)
+    if _LOAD_MEMO is None or _LOAD_MEMO[0] != key:
+        _LOAD_MEMO = (key, _read_cache(path))
+    models, is_valid = _LOAD_MEMO[1]
+    return (dict(models), is_valid)
+
+
+def _read_cache(cache_path: Path = None) -> tuple[dict, bool]:
     """Load cached pricing data. Returns (models_dict, is_valid_bool)."""
     global _MEMORY_CACHE, _MEMORY_QUARANTINED, _MEMORY_SCHEDULES, _MEMORY_HISTORY, _MEMORY_FETCHED_AT
 
@@ -1942,7 +1967,8 @@ def resolve_price(
 
 def reset_process_state():
     """Reset process-level state (for unit testing)."""
-    global _ATTEMPTED_VENDORS, _MEMORY_CACHE, _MEMORY_QUARANTINED, _MEMORY_SCHEDULES, _LAST_EXTRACTED_SCHEDULES, _MEMORY_HISTORY, _MEMORY_FETCHED_AT
+    global _ATTEMPTED_VENDORS, _MEMORY_CACHE, _MEMORY_QUARANTINED, _MEMORY_SCHEDULES, _LAST_EXTRACTED_SCHEDULES, _MEMORY_HISTORY, _MEMORY_FETCHED_AT, _LOAD_MEMO
+    _LOAD_MEMO = None
     _ATTEMPTED_VENDORS.clear()
     _MEMORY_CACHE.clear()
     _MEMORY_QUARANTINED.clear()
