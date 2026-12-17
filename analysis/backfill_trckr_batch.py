@@ -76,7 +76,10 @@ def post(batch, key):
         )
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
-                return resp.status, json.loads(resp.read().decode())
+                try:
+                    return resp.status, json.loads(resp.read().decode())
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    return resp.status, None
         except urllib.error.HTTPError as err:
             last = err.code
             if err.code < 500 and err.code != 429:
@@ -94,8 +97,18 @@ def main() -> int:
     ap.add_argument("--only", default="", help="comma-separated batch indexes to post (retry failed batches)")
     a = ap.parse_args()
 
-    only = {int(x) for x in a.only.split(",") if x.strip()} or None
+    if not 1 <= a.batch <= 500:
+        ap.error("--batch must be between 1 and 500")
+    only = None
+    if a.only:
+        try:
+            only = {int(x) for x in a.only.split(",")}
+        except ValueError:
+            ap.error("--only must be a comma-separated list of batch indexes")
     turns = read_turns(a.inputs)
+    batch_count = (len(turns) + a.batch - 1) // a.batch
+    if only is not None and any(i < 0 or i >= batch_count for i in only):
+        ap.error("--only contains a batch index outside this input")
     print(f"records to post: {len(turns)}")
     key = load_key()
 
@@ -113,24 +126,26 @@ def main() -> int:
             batch = turns[i:i + a.batch]
             code, body = post(batch, key)
             codes[code] += 1
-            if body is None:
+            if not isinstance(code, int) or not 200 <= code < 300 or not isinstance(body, dict):
                 print(f"batch {idx}: no usable response (last={code})")
                 failed_batches += 1
                 err_log.write(json.dumps({"batch": idx, "ok": False,
                                           "error": f"no usable response (last={code})",
                                           "turns": len(batch)}) + "\n")
                 continue
-            items = body.get("turns") or []
-            if len(items) < len(batch):
+            items = body.get("turns")
+            if (not isinstance(items, list) or len(items) != len(batch)
+                    or any(not isinstance(item, dict) or type(item.get("ok")) is not bool for item in items)):
                 failed_batches += 1
                 err_log.write(json.dumps({"batch": idx, "ok": False,
-                                          "error": f"response covered {len(items)} of {len(batch)} turns"}) + "\n")
+                                          "error": "invalid or incomplete per-turn response"}) + "\n")
+                continue
             for item in items:
                 if item.get("ok"):
                     results["ok"] += 1
                 else:
                     results["err"] += 1
-                    err_log.write(json.dumps({"batch": idx, **item}) + "\n")
+                    err_log.write(json.dumps({**item, "batch": idx}) + "\n")
     print(f"batch HTTP codes: {dict(codes)}")
     print(f"per-turn results: {dict(results)}")
     if failed_batches or results["err"]:
