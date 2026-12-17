@@ -3,16 +3,16 @@
   "date": "2026-11-28",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 56344,
-    "input_tokens": 13539,
-    "output_tokens": 1536,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 0,
-    "input_tokens": 0,
-    "output_tokens": 0,
+    "cache_read": 108918,
+    "input_tokens": 119943,
+    "output_tokens": 3326,
     "reasoning": 0
   },
   "generated_at": "2026-11-29T20:06:31-05:00",
@@ -20,11 +20,11 @@
   "invocations": 6,
   "machine": "phoebus",
   "models": {
-    "Gemini 4 Neon (Low) (estimated)": {
+    "gemini-4-neon": {
       "cache_creation": 0,
-      "cache_read": 56344,
-      "input_tokens": 13539,
-      "output_tokens": 1536,
+      "cache_read": 108918,
+      "input_tokens": 119943,
+      "output_tokens": 3326,
       "reasoning": 0
     }
   },

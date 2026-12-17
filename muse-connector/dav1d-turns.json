@@ -1,6 +1,6 @@
 {
   "compaction_rule": "When the window shrinks (compaction), estimated_context_growth_tokens is null and compaction_detected is true. A negative delta is flagged, never silently recorded.",
-  "cost_rule": "cost_usd is always null with unpriced_reason. Muse Spark is unpriced in Trckr (not on the providers' pricing pages), so cost is null, never 0 \u2014 $0 is reserved for self-hosted runs. Shipping unpriced is acceptable; inventing a price is not.",
+  "cost_rule": "cost_usd is always null with unpriced_reason in these growth records: a context-size delta is not a turn's token split. $0 is reserved for self-hosted runs.",
   "example": true,
   "example_record": {
     "compaction_detected": false,
@@ -11,10 +11,11 @@
     "lane": "meta-app",
     "model": "muse-spark",
     "note": "first record: growth unknown, not zero",
-    "unpriced_reason": "muse-spark is unpriced in Trckr (not on the providers' pricing pages); cost is null with this reason, never 0 \u2014 $0 is reserved for self-hosted runs"
+    "unpriced_reason": "a context-window delta is not a priceable turn; cost is null with this reason, never 0 \u2014 $0 is reserved for self-hosted runs"
   },
   "kind": "dav1d-turns-schema-example",
   "method": "estimated_context_growth: the context-window size is recorded whole as context_tokens (the input figure until Meta exposes real per-turn usage). estimated_context_growth_tokens is the window's growth since the previous record \u2014 an estimate, NOT a turn's input/output/cache split and NOT turn tokens. Every turn re-bills the full context, so the delta understates real input processing; do not price from this file or from any delta in it.",
   "note": "SCHEMA / EXAMPLE ONLY \u2014 this file holds no live turn records and no mutable runtime state. Dav1d/Muse Spark turns are not reported to Trckr by Meta; records are built by muse-connector/bin/turns.py (growth_record) from session_status context-window sizes. Runtime state (previous context size, last record/request ids, timestamps) lives in the gitignored muse-connector/state/dav1d-turns.json or in Trckr itself via trckr_session \u2014 never in this file.",
-  "open_item": "The first live ledger record (id 5fde6115cdc6f0eec0cb84dc5c7e35d1) was written with 0 tokens \u2014 a junk row from before this method existed. It still needs to be voided or annotated in Trckr by someone with live ledger access; this repo cannot do it."
+  "open_item": "The first live ledger record (id 5fde6115cdc6f0eec0cb84dc5c7e35d1) was written with 0 tokens \u2014 a junk row from before this method existed. It still needs to be voided or annotated in Trckr by someone with live ledger access; this repo cannot do it.",
+  "sender_note": "Meta's runtime reports input/output per turn but no cache column. Send every turn to trckr_record_turn as model 'muse-spark-1.3' (one key, never bare 'muse-spark') with the split computed from the re-read pattern: the repeated prefix is cache_read_tokens, growth since the previous turn is input_tokens, the first turn of a session is all input. Always pass cache_estimated: true. Muse Spark is priced in Trckr (1.25/4.25/0.15 per MTok, PR #50); reporting the whole context as uncached input (cache read 0) bills every cached token at the fresh rate. See workers/trckr/README.md and PR #88."
 }

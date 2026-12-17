@@ -1,30 +1,30 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-11-26",
   "estimated": {
-    "cache_creation": 0,
-    "cache_read": 40310,
-    "input_tokens": 8821,
-    "output_tokens": 740,
-    "reasoning": 0
-  },
-  "exact": {
     "cache_creation": 0,
     "cache_read": 0,
     "input_tokens": 0,
     "output_tokens": 0,
     "reasoning": 0
   },
-  "generated_at": "2026-11-27T22:52:03-05:00",
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 307125,
+    "input_tokens": 102670,
+    "output_tokens": 1824,
+    "reasoning": 0
+  },
+  "generated_at": "2026-12-08T19:56:01-05:00",
   "generated_by": "claude-cli",
   "invocations": 6,
   "machine": "blade1tb",
   "models": {
-    "Gemini 4 Hydrogen (Low) (estimated)": {
+    "gemini-4-hydrogen": {
       "cache_creation": 0,
-      "cache_read": 40310,
-      "input_tokens": 8821,
-      "output_tokens": 740,
+      "cache_read": 307125,
+      "input_tokens": 102670,
+      "output_tokens": 1824,
       "reasoning": 0
     }
   },
@@ -32,27 +32,27 @@
   "provider_stats": {},
   "schema": 3,
   "sketch": [
-    "2b314e8199248eb4",
-    "341c06f674ffe0d2",
-    "697aac49229dbff2",
-    "9d7244ff5fda4667",
-    "ba618d57284e7487",
-    "c9ca06ea501dd351"
+    "4cef433c06cdeaf1",
+    "68ee7d9ddb085551",
+    "7b843432baae8d8e",
+    "98c0b5e3aace498e",
+    "ae6d478179d1be2d",
+    "f6e35947fc682044"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 40310,
-      "input_tokens": 8821,
-      "output_tokens": 740,
+      "cache_read": 307125,
+      "input_tokens": 102670,
+      "output_tokens": 1824,
       "reasoning": 0
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 40310,
-    "input_tokens": 8821,
-    "output_tokens": 740,
+    "cache_read": 307125,
+    "input_tokens": 102670,
+    "output_tokens": 1824,
     "reasoning": 0
   }
 }

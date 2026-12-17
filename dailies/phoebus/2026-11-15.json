@@ -3,16 +3,16 @@
   "date": "2026-11-15",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 14697762,
-    "input_tokens": 343564,
-    "output_tokens": 27645,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 641746,
-    "cache_read": 76173603,
-    "input_tokens": 509,
-    "output_tokens": 123051,
+    "cache_read": 90757154,
+    "input_tokens": 1085597,
+    "output_tokens": 161942,
     "reasoning": 0
   },
   "generated_at": "2026-11-16T21:25:30-05:00",
@@ -36,9 +36,16 @@
     },
     "gemini-3-flash-preview (estimated)": {
       "cache_creation": 0,
-      "cache_read": 14697762,
-      "input_tokens": 343564,
-      "output_tokens": 27645,
+      "cache_read": 2048491,
+      "input_tokens": 94176,
+      "output_tokens": 6382,
+      "reasoning": 0
+    },
+    "gemini-3.8-flash-n": {
+      "cache_creation": 0,
+      "cache_read": 12535060,
+      "input_tokens": 990912,
+      "output_tokens": 32509,
       "reasoning": 0
     }
   },

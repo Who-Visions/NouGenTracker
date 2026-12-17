@@ -12,6 +12,7 @@ Every model request a session makes (Claude, GPT, Gemini, OpenRouter lanes, loca
 - **Exact money.** Rates scale to integer micro-dollars; cost is computed in nano-dollars with BigInt and rounded half-even once.
 - **Free plans are shadow, not free work.** A turn sent with `plan: "meta-free"` (any plan ending in `free`) is stored as `shadow`: $0 billed, cost shown at list rate. `trckr_usage` splits `shadow_cost_usd` from `actual_cost_usd`.
 - **No tokens, no price.** A turn that reports 0 tokens in every field is stored as `no_tokens` with no cost, so a lane whose hook is not reading usage shows up as a gap, not as $0.
+- **An estimated split is labeled, never silent.** A sender whose runtime reports no cache breakdown (Muse: input/output per turn, no cache column) may compute the split from the re-read pattern — the repeated prefix is the cache read, the growth since the previous turn is fresh input, the first turn of a session is all fresh — and must send `cache_estimated: true` with it. The turn is priced at the live rates either way; the flag, the board `*`, and the MCP text all say the split is estimated. Reporting the whole context as uncached input (cache read 0) is the bug this replaces: it prices every cached token at the fresh rate.
 - **Local is $0, not unknown.** `provider: ollama | lmstudio | local | vllm | mlx` turns keep their tokens at $0, labeled self-hosted.
 
 | Pool | Read from |

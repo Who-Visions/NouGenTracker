@@ -17,9 +17,9 @@ Records produced by :func:`growth_record` carry:
   previous record, labelled estimated, or ``None`` when compaction made
   the window shrink (``compaction_detected`` is then true and the growth
   is flagged, never silently recorded as a negative number).
-- ``cost_usd`` — always ``None``, with ``unpriced_reason``. Muse Spark
-  is unpriced in Trckr (not on the providers' pricing pages). ``$0`` is
-  reserved for self-hosted runs and must never be recorded here.
+- ``cost_usd`` — always ``None``, with ``unpriced_reason``: a delta is not
+  a priceable turn. ``$0`` is reserved for self-hosted runs and must never
+  be recorded here.
 
 Runtime state (the previous context size, the last record/request ids)
 belongs in the gitignored ``muse-connector/state/dav1d-turns.json`` or in
@@ -29,9 +29,8 @@ only; see its header.
 """
 
 UNPRICED_REASON = (
-    "muse-spark is unpriced in Trckr (not on the providers' pricing "
-    "pages); cost is null with this reason, never 0 — $0 is reserved "
-    "for self-hosted runs"
+    "a context-window delta is not a priceable turn; cost is null with "
+    "this reason, never 0 — $0 is reserved for self-hosted runs"
 )
 
 

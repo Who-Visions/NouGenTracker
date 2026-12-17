@@ -110,6 +110,39 @@ test('full sign-in: Google via Eye relay, consent, PKCE token, then MCP tools', 
   assert.ok(lanes.result.structuredContent.rows.some((r) => r.key === 'blade-ollama' && r.turns === 2));
 });
 
+test('POST /v1/turns stores cache_estimated, prices the split, and the board marks it', async () => {
+  const { call } = await setup();
+  const { cb, verifier } = await signIn(call);
+  const cookie = cb.headers.get('set-cookie').split(';')[0];
+  const consent = await cb.text();
+  const token = consent.match(/name="token" value="([^"]+)"/)[1];
+  const allowed = await (await call('/oauth/consent', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token, decision: 'allow' }) })).text();
+  const back = new URL(allowed.match(/url=([^"]+)"/)[1].replace(/&#38;/g, '&'));
+  const tok = await (await call('/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: back.searchParams.get('code'), code_verifier: verifier, redirect_uri: 'https://claude.ai/api/mcp/auth_callback' }) })).json();
+  const rpc = async (method, params, id = 1) => (await call('/mcp', { method: 'POST', headers: { authorization: `Bearer ${tok.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) })).json();
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+  const key = (await rpc('tools/call', { name: 'trckr_ingest_key', arguments: { label: 'muse-est' } })).result.structuredContent.key;
+  const post = (k, body) => call('/v1/turns', { method: 'POST', headers: { authorization: `Bearer ${k}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  // A Muse session re-reading its ~150k context: the repeated prefix is the cache read.
+  const ing = await (await post(key, { turns: [
+    { request_id: 'm1', lane: 'meta-app-muse', session_id: 'backfill-test', client: 'muse', provider: 'meta', model: 'muse-spark-1.3', at: '2026-12-07T15:00:00Z', input_tokens: 500, cache_read_tokens: 149500, output_tokens: 100, cache_estimated: true },
+    { request_id: 'm2', lane: 'meta-app-muse', session_id: 'backfill-test', client: 'muse', provider: 'meta', model: 'muse-spark-1.3', at: '2026-12-07T15:01:00Z', input_tokens: 600, cache_read_tokens: 0, output_tokens: 100 },
+  ] })).json();
+  assert.equal(ing.recorded, 2);
+  assert.equal(ing.turns[0].status, 'priced');
+  assert.ok(ing.turns[0].cost_usd > 0);
+  const sess = await rpc('tools/call', { name: 'trckr_session', arguments: { session_id: 'backfill-test' } });
+  const rows = sess.result.structuredContent.turns;
+  assert.equal(rows.find((r) => r.request_id === 'm1').cache_estimated, 1);
+  assert.equal(rows.find((r) => r.request_id === 'm2').cache_estimated, 0, 'default is measured (0)');
+  // the MCP text says the split is estimated, and the signed-in board marks the row
+  const rec = await rpc('tools/call', { name: 'trckr_record_turn', arguments: { model: 'muse-spark-1.3', provider: 'meta', lane: 'meta-app-muse', request_id: 'm3', session_id: 'backfill-test', input_tokens: 500, cache_read_tokens: 149500, output_tokens: 100, cache_estimated: true } });
+  assert.match(rec.result.content[0].text, /Cache split estimated, not provider-measured/);
+  const board = await (await call('/', { headers: { cookie } })).text();
+  assert.match(board, /149\.5K \*/);
+  assert.match(board, /Cache split estimated by the sender/);
+});
+
 test('an account off the allowlist is refused', async () => {
   const { call } = await setup({ email: 'stranger@example.com', email_verified: true });
   const { cb } = await signIn(call);

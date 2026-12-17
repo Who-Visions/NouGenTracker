@@ -1,30 +1,30 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-11-28",
   "estimated": {
-    "cache_creation": 0,
-    "cache_read": 25699,
-    "input_tokens": 10346,
-    "output_tokens": 1213,
-    "reasoning": 0
-  },
-  "exact": {
     "cache_creation": 0,
     "cache_read": 0,
     "input_tokens": 0,
     "output_tokens": 0,
     "reasoning": 0
   },
-  "generated_at": "2026-11-29T22:58:54-05:00",
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 145885,
+    "input_tokens": 82249,
+    "output_tokens": 1882,
+    "reasoning": 0
+  },
+  "generated_at": "2026-12-08T19:56:01-05:00",
   "generated_by": "claude-cli",
   "invocations": 4,
   "machine": "blade1tb",
   "models": {
-    "Gemini 4 Neon (Low) (estimated)": {
+    "gemini-4-neon": {
       "cache_creation": 0,
-      "cache_read": 25699,
-      "input_tokens": 10346,
-      "output_tokens": 1213,
+      "cache_read": 145885,
+      "input_tokens": 82249,
+      "output_tokens": 1882,
       "reasoning": 0
     }
   },
@@ -32,25 +32,25 @@
   "provider_stats": {},
   "schema": 3,
   "sketch": [
-    "0cb803a7a7a1df61",
-    "1d25d26bc272e0ac",
-    "6ed04e2e0304f202",
-    "b10354b3c80404ec"
+    "0ac52cde834691ad",
+    "18396a251d42739c",
+    "472f67cb5249579a",
+    "cc8a693623bc00e3"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 25699,
-      "input_tokens": 10346,
-      "output_tokens": 1213,
+      "cache_read": 145885,
+      "input_tokens": 82249,
+      "output_tokens": 1882,
       "reasoning": 0
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 25699,
-    "input_tokens": 10346,
-    "output_tokens": 1213,
+    "cache_read": 145885,
+    "input_tokens": 82249,
+    "output_tokens": 1882,
     "reasoning": 0
   }
 }
