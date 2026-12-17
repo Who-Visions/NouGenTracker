@@ -26,6 +26,9 @@ except ModuleNotFoundError:
     import nougen_mesh as mesh
 
 
+from tracker_machine import slugify_machine
+
+
 DEFAULT_STALE_AFTER_DAYS = 2
 MAX_RECORD_BYTES = 1_048_576
 _DAY_FILE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.json$")
@@ -41,7 +44,24 @@ def local_machine() -> str:
             raw = socket.gethostname()
         except Exception:
             raw = ""
-    return re.sub(r"[^a-z0-9]+", "-", raw.lower()).strip("-") or "unknown-machine"
+    return slugify_machine(raw)
+
+
+def _expected_names(values: Iterable[str]) -> List[str]:
+    names = set()
+    for value in values:
+        raw = value.strip()
+        if not raw:
+            continue
+        # Inputs are machine labels, never paths. Keep traversal-like input
+        # invalid instead of silently turning it into a trusted machine label.
+        if any(ch in raw for ch in ("/", "\\", "\0")) or not re.search(r"[a-z0-9]", raw.lower()):
+            raise ValueError(f"invalid machine name: {raw!r}")
+        name = slugify_machine(raw)
+        if not _MACHINE.fullmatch(name):
+            raise ValueError(f"invalid machine name: {raw!r}")
+        names.add(name)
+    return sorted(names)
 
 
 def mesh_machines() -> List[str]:
@@ -58,22 +78,22 @@ def mesh_machines() -> List[str]:
         if name == here:
             continue
         machine = cfg.get("machine") if isinstance(cfg, dict) else None
-        names.add(str(machine or name).strip().lower())
-    return sorted(n for n in names if n)
+        names.add(str(machine or "").strip() or name)
+    return _expected_names(names)
 
 
 def expected_machines() -> List[str]:
     """NOUGENTRACKER_EXPECTED_MACHINES when set, else the mesh (see mesh_machines)."""
     raw = os.environ.get("NOUGENTRACKER_EXPECTED_MACHINES", "")
     values = raw.split(",") if raw.strip() else mesh_machines()
-    return sorted({value.strip().lower() for value in values if value.strip()})
+    return _expected_names(values)
 
 
 def expected_offline_machines() -> List[str]:
     """Machines explicitly marked as expected offline / scheduled downtime."""
     raw = os.environ.get("NOUGENTRACKER_EXPECTED_OFFLINE_MACHINES", "")
     values = raw.split(",") if raw.strip() else ()
-    return sorted({value.strip().lower() for value in values if value.strip()})
+    return _expected_names(values)
 
 
 def _read_record(path: Path) -> Dict[str, Any]:
@@ -164,18 +184,10 @@ def inspect_tracker(root: Path, machines: Optional[Iterable[str]] = None,
     if stale_after_days < 0:
         raise ValueError("stale_after_days must be non-negative")
     root = Path(root).resolve()
-    names = sorted({name.strip().lower() for name in
-                    (machines if machines is not None else expected_machines())
-                    if name.strip()})
-    invalid = [name for name in names if not _MACHINE.fullmatch(name)]
-    if invalid:
-        raise ValueError(f"invalid machine name(s): {', '.join(invalid)}")
-    
-    expected_offline_set = {
-        name.strip().lower() for name in
-        (offline_machines if offline_machines is not None else expected_offline_machines())
-        if name.strip()
-    }
+    names = _expected_names(machines if machines is not None else expected_machines())
+    expected_offline_set = set(_expected_names(
+        offline_machines if offline_machines is not None else expected_offline_machines()
+    ))
 
     check_day = today or datetime.now(timezone.utc).date()
     statuses = [_machine_status(root, name, check_day, stale_after_days, expected_offline=(name in expected_offline_set))
