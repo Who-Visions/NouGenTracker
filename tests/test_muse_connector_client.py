@@ -296,7 +296,7 @@ def test_missing_helper_exits_2_with_clear_message(tmp_path):
     text = CLIENT.read_text(encoding="utf-8")
     text = text.replace(
         "/opt/muse/skills/custom-connector-setup/bin",
-        str(tmp_path / "no-such-helper-dir"),
+        (tmp_path / "no-such-helper-dir").as_posix(),
     )
     copy.write_text(text, encoding="utf-8")
     proc = subprocess.run(
@@ -458,3 +458,15 @@ def test_connector_doc_states_public_client_id_and_open_provenance():
     assert "9 tools" not in doc
     assert "8 tools" in doc
     assert "applied in `client.py` on 2026-11-23" not in doc
+
+
+def test_redaction_keeps_token_schemas_and_breakdowns():
+    """Structure under a usage-counter name survives; secrets inside it do not."""
+    schema = {"input_tokens": {"type": "integer", "description": "prompt tokens"}}
+    assert client.redact_secrets(schema) == schema
+    breakdown = {"tokens": {"input": 10, "output": 5, "cache_read": 3}}
+    assert client.redact_secrets(breakdown) == breakdown
+    nested = client.redact_secrets({"tokens": {"input": 1, "api_key": "abc", "note": "trk_abc123"}})
+    assert nested == {"tokens": {"input": 1, "api_key": "[REDACTED]", "note": "[REDACTED]"}}
+    assert client.redact_secrets({"tokens": ["abc", 7]}) == {"tokens": ["[REDACTED]", 7]}
+    assert client.redact_secrets({"token": {"a": 1}}) == {"token": "[REDACTED]"}

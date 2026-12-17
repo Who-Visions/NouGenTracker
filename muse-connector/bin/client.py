@@ -105,6 +105,25 @@ def _normalize_field_name(field):
     return re.sub(r"[^a-z0-9]", "", name)
 
 
+def _redact_counter(item):
+    """Value under a usage-counter field name (``input_tokens``, ``tokens``).
+
+    A plain number is a count and is kept. A dict is structure (a tool
+    schema, a per-component breakdown): keep it and redact inside it by the
+    normal rules. A string, or a string inside a list, is exactly what a
+    secret looks like under a ``token`` name, so it is replaced.
+    """
+    if isinstance(item, bool):
+        return "[REDACTED]"
+    if isinstance(item, (int, float)):
+        return item
+    if isinstance(item, dict):
+        return redact_secrets(item)
+    if isinstance(item, (list, tuple)):
+        return [_redact_counter(sub) for sub in item]
+    return "[REDACTED]"
+
+
 def redact_secrets(value):
     """Recursively replace secret-looking values with ``[REDACTED]``.
 
@@ -143,12 +162,8 @@ def redact_secrets(value):
             if isinstance(field, str):
                 normalized = _normalize_field_name(field)
                 if _SECRET_FIELD.search(normalized):
-                    if (
-                        isinstance(item, (int, float))
-                        and not isinstance(item, bool)
-                        and _COUNT_FIELD.search(normalized)
-                    ):
-                        redacted[field] = item
+                    if _COUNT_FIELD.search(normalized):
+                        redacted[field] = _redact_counter(item)
                     else:
                         redacted[field] = "[REDACTED]"
                     continue
