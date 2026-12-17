@@ -27,8 +27,10 @@ keys is out of scope here.
 import argparse
 import json
 from pathlib import Path
+import queue
 import re
 import sys
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -213,6 +215,42 @@ class McpError(RuntimeError):
     """A transport or protocol failure with no automatic replay."""
 
 
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise McpError("MCP request exceeded the total deadline; the operation was not replayed")
+    return remaining
+
+
+def _run_until_deadline(action, deadline):
+    """Bound the caller's wait even when urllib is inside a blocking read.
+
+    Socket timeouts bound inactivity, not an HTTP operation. The daemon
+    owns the response and closes it on unwind; if the absolute deadline
+    wins, the CLI can return without waiting for urllib to wake up. A
+    timed-out request may already have reached the server. Do not replay it.
+    """
+    _remaining(deadline)
+    outcome = queue.Queue(maxsize=1)
+
+    def run():
+        try:
+            _remaining(deadline)
+            outcome.put((True, action()))
+        except Exception as error:
+            outcome.put((False, error))
+
+    threading.Thread(target=run, name="mcp-http", daemon=True).start()
+    try:
+        ok, value = outcome.get(timeout=_remaining(deadline))
+    except queue.Empty:
+        raise McpError("MCP request exceeded the total deadline; the operation was not replayed") from None
+    _remaining(deadline)
+    if not ok:
+        raise value
+    return value
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise McpError("MCP endpoint redirected; verify the endpoint before continuing")
@@ -260,24 +298,36 @@ class Client:
             headers["Mcp-Session-Id"] = self.session
         request = urllib.request.Request(ENDPOINT, data=encoded, headers=headers, method="POST")
         add_surrogate_to_request(request, PROVIDER, allowed_hosts=[self.host])
-        try:
-            with self.opener.open(request, timeout=REQUEST_TIMEOUT) as response:
-                if session := response.headers.get("Mcp-Session-Id"):
-                    if not all(33 <= ord(c) <= 126 for c in session):
+        def exchange():
+            try:
+                # DNS/TLS/headers, the body, and error detail all compete for
+                # the same deadline. No reply can extend it by sending bytes.
+                with self.opener.open(request, timeout=_remaining(deadline)) as response:
+                    _remaining(deadline)
+                    session = response.headers.get("Mcp-Session-Id")
+                    if session and not all(33 <= ord(c) <= 126 for c in session):
                         raise McpError("MCP server returned an invalid session header")
-                    self.session = session
-                if notification and response.status == 202:
-                    return None
-                if notification:
-                    raise McpError("MCP server did not accept the initialization notification")
-                return self.read_result(response, request_id, deadline)
-        except urllib.error.HTTPError as error:
-            detail = safe_http_error_detail(error)
-            raise McpError(
-                f"MCP returned HTTP {error.code}{detail}; the operation was not replayed"
-            ) from None
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise McpError("MCP request did not complete; check any write before retrying") from None
+                    if notification and response.status == 202:
+                        return session, None
+                    if notification:
+                        raise McpError("MCP server did not accept the initialization notification")
+                    return session, self._read_result(response, request_id, deadline)
+            except urllib.error.HTTPError as error:
+                try:
+                    _remaining(deadline)
+                    detail = safe_http_error_detail(error)
+                finally:
+                    error.close()
+                raise McpError(
+                    f"MCP returned HTTP {error.code}{detail}; the operation was not replayed"
+                ) from None
+            except (urllib.error.URLError, TimeoutError, OSError):
+                raise McpError("MCP request did not complete; check any write before retrying") from None
+
+        session, result = _run_until_deadline(exchange, deadline)
+        if session:
+            self.session = session
+        return result
 
     @staticmethod
     def decode(payload, request_id):
@@ -309,21 +359,30 @@ class Client:
 
     @classmethod
     def read_result(cls, response, request_id, deadline=None):
+        if deadline is None:
+            return cls._read_result(response, request_id)
+        return _run_until_deadline(lambda: cls._read_result(response, request_id, deadline), deadline)
+
+    @classmethod
+    def _read_result(cls, response, request_id, deadline=None):
         content_type = response.headers.get_content_type()
         if content_type == "application/json":
-            result = cls.decode(response.read(), request_id)
+            payload = response.read()
+            if deadline is not None:
+                _remaining(deadline)
+            result = cls.decode(payload, request_id)
             if result is None:
                 raise McpError("MCP returned the wrong request ID")
-            if deadline is not None and time.monotonic() > deadline:
-                raise McpError("MCP request exceeded the total deadline; the operation was not replayed")
             return result
         if content_type != "text/event-stream":
             raise McpError("MCP returned an unsupported content type")
         data = []
         while True:
-            if deadline is not None and time.monotonic() > deadline:
-                raise McpError("MCP request exceeded the total deadline; the operation was not replayed")
+            if deadline is not None:
+                _remaining(deadline)
             line = response.readline()
+            if deadline is not None:
+                _remaining(deadline)
             if not line:
                 raise McpError("MCP event stream ended before the matching result")
             line = line.rstrip(b"\r\n")
