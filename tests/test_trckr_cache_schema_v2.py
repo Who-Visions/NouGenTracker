@@ -4,6 +4,18 @@ from trckr_cache_schema_v2 import chain_estimate, SCHEMA_FIELDS
 RATES = {"input": 1.25, "output": 4.25, "cache_read": 0.15}
 
 class ChainV2(unittest.TestCase):
+    def test_single_first_prompt_is_fresh_in_point_estimate(self):
+        row = {"agent_id": "root", "message_id": "1", "created_at": "t1", "input_tokens": 100_000}
+        for root in ("root", None):
+            with self.subTest(root=root):
+                r = chain_estimate([row], root_agent_id=root)
+                self.assertEqual(r["cached_point"], 0)
+                self.assertEqual(r["fresh_point"], 100_000)
+                self.assertLessEqual(r["cached_low"], r["cached_point"])
+                self.assertLessEqual(r["cached_point"], r["cached_high"])
+                self.assertEqual(r["cached_floor"], 0)
+                self.assertEqual(r["cache_estimated"], 1)
+
     def test_dec10_example_corrected(self):
         # Reconstruct aggregates via synthetic rows matching example sums:
         # root first 149371? No: example aggregates only; verify formula directly.
@@ -26,12 +38,11 @@ class ChainV2(unittest.TestCase):
         self.assertEqual(r["chain_cached"], 100+120+80)
         self.assertEqual(r["chain_fresh"], 50)
         self.assertEqual(r["total_input"], 530)
-        self.assertEqual(r["fresh_point"], 50)
-        self.assertEqual(r["cached_point"], 480)
+        self.assertEqual(r["fresh_point"], 150)
+        self.assertEqual(r["cached_point"], 380)
         self.assertEqual((r["cached_low"], r["cached_high"]), (300, 380))
         self.assertEqual((r["fresh_low"], r["fresh_high"]), (150, 230))
-        # cached_point exceeds cached_high by root_first, by design
-        self.assertEqual(r["cached_point"] - r["cached_high"], 100)
+        self.assertEqual(r["cached_point"], r["cached_high"])
         for f in ("money_flat_cost","money_cached_cost","money_savings",
                   "money_savings_share_pct","money_cost_range_low","money_cost_range_high"):
             self.assertIn(f, r)
