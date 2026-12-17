@@ -10,14 +10,14 @@
   },
   "exact": {
     "cache_creation": 613708,
-    "cache_read": 17908468,
-    "input_tokens": 745247,
-    "output_tokens": 71619,
+    "cache_read": 18140148,
+    "input_tokens": 746918,
+    "output_tokens": 71820,
     "reasoning": 224
   },
-  "generated_at": "2026-12-17T11:02:28-05:00",
+  "generated_at": "2026-12-17T14:55:34-05:00",
   "generated_by": "claude-cli",
-  "invocations": 168,
+  "invocations": 171,
   "machine": "blade1tb",
   "models": {
     "<synthetic>": {
@@ -43,9 +43,9 @@
     },
     "gpt-6.2-sol": {
       "cache_creation": 0,
-      "cache_read": 2457469,
-      "input_tokens": 77722,
-      "output_tokens": 7360,
+      "cache_read": 2689149,
+      "input_tokens": 79393,
+      "output_tokens": 7561,
       "reasoning": 224
     }
   },
@@ -62,17 +62,17 @@
       "uncached_input_tokens": 613834
     },
     "OpenAI Codex": {
-      "cache_hit_ratio": 0.9693,
+      "cache_hit_ratio": 0.9713,
       "distinct_sessions": 1,
-      "peak_context_used_percent": 16.18,
+      "peak_context_used_percent": 16.46,
       "plan_types": [
         "plus"
       ],
       "rate_limits": {
         "primary": {
-          "latest_used_percent": 14.0,
+          "latest_used_percent": 0.0,
           "peak_used_percent": 14.0,
-          "resets_at": 1797531565,
+          "resets_at": 1797551506,
           "window_minutes": 300
         },
         "secondary": {
@@ -82,14 +82,15 @@
           "window_minutes": 10080
         }
       },
-      "total_tokens": 2542775,
-      "uncached_input_tokens": 77722
+      "total_tokens": 2776327,
+      "uncached_input_tokens": 79393
     }
   },
   "schema": 3,
   "sketch": [
     "0071ab22b4010db3",
     "024e2b4d4c0d1e7f",
+    "037fd8f92cce62bb",
     "04a1e4144e96b32d",
     "04dd49d2b9c5c565",
     "05d4e79719b4a432",
@@ -150,8 +151,7 @@
     "599da9033e3a1cb4",
     "5bd345443cd1eb1a",
     "5ecfd637b4bb78d3",
-    "5ed02925fe440350",
-    "5f1c454e596fdc0a"
+    "5ed02925fe440350"
   ],
   "sources": {
     "Antigravity (DB)": {
@@ -170,17 +170,17 @@
     },
     "OpenAI Codex": {
       "cache_creation": 0,
-      "cache_read": 2457469,
-      "input_tokens": 77722,
-      "output_tokens": 7360,
+      "cache_read": 2689149,
+      "input_tokens": 79393,
+      "output_tokens": 7561,
       "reasoning": 224
     }
   },
   "totals": {
     "cache_creation": 613708,
-    "cache_read": 17908468,
-    "input_tokens": 745247,
-    "output_tokens": 71619,
+    "cache_read": 18140148,
+    "input_tokens": 746918,
+    "output_tokens": 71820,
     "reasoning": 224
   }
 }
