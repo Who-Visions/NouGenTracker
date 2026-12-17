@@ -3,16 +3,16 @@
   "date": "2026-09-20",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 6173511,
-    "input_tokens": 86619,
-    "output_tokens": 45841,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 2073455,
-    "cache_read": 239285922,
-    "input_tokens": 840,
-    "output_tokens": 214836,
+    "cache_read": 249265083,
+    "input_tokens": 837501,
+    "output_tokens": 279084,
     "reasoning": 0
   },
   "generated_at": "2026-09-23T11:51:00-04:00",
@@ -20,11 +20,11 @@
   "invocations": 578,
   "machine": "phoebus",
   "models": {
-    "claude-opus-4-6-thinking (estimated)": {
+    "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 2116912,
-      "input_tokens": 40977,
-      "output_tokens": 17035,
+      "cache_read": 4396525,
+      "input_tokens": 410211,
+      "output_tokens": 29353,
       "reasoning": 0
     },
     "claude-opus-5": {
@@ -41,11 +41,11 @@
       "output_tokens": 214162,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.6-flash": {
       "cache_creation": 0,
-      "cache_read": 4056599,
-      "input_tokens": 45642,
-      "output_tokens": 28806,
+      "cache_read": 5582636,
+      "input_tokens": 426450,
+      "output_tokens": 34895,
       "reasoning": 0
     }
   },

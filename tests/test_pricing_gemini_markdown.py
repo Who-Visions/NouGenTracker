@@ -393,4 +393,13 @@ def test_fetch_vendor_pricing_handles_both_markdoc_and_html(monkeypatch):
     pricing_live.reset_process_state()
     monkeypatch.setattr(pricing_live.urllib.request, "urlopen", lambda req, timeout=None: _FakeResp(escaped_md.encode("utf-8")))
     parsed_esc, _ = pricing_live.fetch_vendor_pricing("gemini")
-    assert parsed_esc["gemini-4-carbon"] == (2.0, 10.0, 0.1)
+    # fetch_vendor_pricing reports the price in force today, and the fixture's carbon
+    # schedule changes on 2026-12-01, so a hardcoded (2.0, 10.0, 0.1) rots on that date
+    # (CI went red on it that day). Derive the expectation from today, as the schedule
+    # test above does.
+    expected_carbon_today = (
+        (2.0, 10.0, 0.1)
+        if datetime.date.today() < datetime.date(2026, 12, 1)
+        else (4.0, 20.0, 0.2)
+    )
+    assert parsed_esc["gemini-4-carbon"] == expected_carbon_today

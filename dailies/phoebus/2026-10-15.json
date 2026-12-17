@@ -3,16 +3,16 @@
   "date": "2026-10-15",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 4414716,
-    "input_tokens": 50820,
-    "output_tokens": 18161,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 3766633,
-    "cache_read": 112724035,
-    "input_tokens": 470,
-    "output_tokens": 129664,
+    "cache_read": 124118555,
+    "input_tokens": 1179428,
+    "output_tokens": 159375,
     "reasoning": 0
   },
   "generated_at": "2026-10-16T23:50:13-04:00",
@@ -25,13 +25,6 @@
       "cache_read": 0,
       "input_tokens": 0,
       "output_tokens": 0,
-      "reasoning": 0
-    },
-    "Claude Opus 5.5 (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 344428,
-      "input_tokens": 15095,
-      "output_tokens": 6083,
       "reasoning": 0
     },
     "claude-haiku-5-5": {
@@ -48,6 +41,13 @@
       "output_tokens": 3983,
       "reasoning": 0
     },
+    "claude-opus-5-5-low": {
+      "cache_creation": 0,
+      "cache_read": 2308338,
+      "input_tokens": 357780,
+      "output_tokens": 13674,
+      "reasoning": 0
+    },
     "claude-sonnet-5-5": {
       "cache_creation": 1821712,
       "cache_read": 45155342,
@@ -55,11 +55,11 @@
       "output_tokens": 51054,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.8-flash-n": {
       "cache_creation": 0,
-      "cache_read": 4070288,
-      "input_tokens": 35725,
-      "output_tokens": 12078,
+      "cache_read": 9086182,
+      "input_tokens": 821178,
+      "output_tokens": 16037,
       "reasoning": 0
     }
   },
