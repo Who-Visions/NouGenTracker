@@ -3,16 +3,16 @@
   "date": "2026-05-20",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 845275,
-    "input_tokens": 34994,
-    "output_tokens": 7494,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 0,
-    "input_tokens": 0,
-    "output_tokens": 0,
+    "cache_read": 1880332,
+    "input_tokens": 1580854,
+    "output_tokens": 20337,
     "reasoning": 0
   },
   "generated_at": "2026-09-23T11:51:00-04:00",
@@ -20,11 +20,11 @@
   "invocations": 57,
   "machine": "phoebus",
   "models": {
-    "gemini-3.5-flash-low (estimated)": {
+    "gemini-3.5-flash": {
       "cache_creation": 0,
-      "cache_read": 845275,
-      "input_tokens": 34994,
-      "output_tokens": 7494,
+      "cache_read": 1880332,
+      "input_tokens": 1580854,
+      "output_tokens": 20337,
       "reasoning": 0
     }
   },

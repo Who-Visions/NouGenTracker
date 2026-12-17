@@ -1,6 +1,6 @@
 // OpenRouter: https://openrouter.ai/api/v1/models. Published per-token USD strings; the free
 // lanes publish "0". Covers the open-weight and free routes the fleet drafts on.
-import { band, gateBand, normalizeModel } from './core.js';
+import { band, gateBand, isInverted, normalizeModel } from './core.js';
 
 const perM = (v) => {
   if (v === undefined || v === null || v === '') return null;
@@ -39,12 +39,12 @@ export function parseOpenRouter(text) {
       rejected.push({ model: id, reason: 'variable pricing' });
       continue;
     }
-    const why = gateBand(rates);
+    const why = gateBand(rates, { allowInverted: true });
     if (why) {
       rejected.push({ model: id, reason: why });
       continue;
     }
-    models.push({ provider: 'openrouter', model: id, display: m.name || m.id, notes: m.id.endsWith(':free') ? 'free lane' : null, bands: [band(rates)] });
+    models.push({ provider: 'openrouter', model: id, display: m.name || m.id, notes: m.id.endsWith(':free') ? 'free lane' : null, ...(isInverted(rates) ? { flags: ['inverted: output priced below input, as published'] } : {}), bands: [band(rates)] });
   }
   return { models, rejected };
 }

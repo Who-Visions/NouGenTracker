@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-06-16",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 413491894,
-    "input_tokens": 605297,
-    "output_tokens": 205480,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 7548032,
-    "input_tokens": 496057,
-    "output_tokens": 31432,
+    "cache_read": 140698033,
+    "input_tokens": 24464929,
+    "output_tokens": 499024,
     "reasoning": 16179
   },
   "generated_at": "2026-08-28T18:36:21-04:00",
@@ -20,32 +20,32 @@
   "invocations": 1581,
   "machine": "blade1tb",
   "models": {
-    "claude-opus-4-6-thinking (estimated)": {
+    "antigravity-model-1050": {
       "cache_creation": 0,
-      "cache_read": 623142,
-      "input_tokens": 6691,
-      "output_tokens": 2501,
+      "cache_read": 0,
+      "input_tokens": 110331,
+      "output_tokens": 1669,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "antigravity-model-330": {
       "cache_creation": 0,
-      "cache_read": 1056531,
-      "input_tokens": 34918,
-      "output_tokens": 10327,
+      "cache_read": 0,
+      "input_tokens": 72515,
+      "output_tokens": 1216,
       "reasoning": 0
     },
-    "gemini-3.5-flash-high (estimated)": {
+    "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 285670154,
-      "input_tokens": 376017,
-      "output_tokens": 137428,
+      "cache_read": 1992647,
+      "input_tokens": 475319,
+      "output_tokens": 5679,
       "reasoning": 0
     },
-    "gemini-3.5-flash-low (estimated)": {
+    "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 21203121,
-      "input_tokens": 134469,
-      "output_tokens": 37982,
+      "cache_read": 131157354,
+      "input_tokens": 23075113,
+      "output_tokens": 457622,
       "reasoning": 0
     },
     "gpt-5.4-mini": {
@@ -55,11 +55,11 @@
       "output_tokens": 31432,
       "reasoning": 16179
     },
-    "gpt-oss-120b-medium (estimated)": {
+    "gpt-oss-120b-medium": {
       "cache_creation": 0,
-      "cache_read": 104938946,
-      "input_tokens": 53202,
-      "output_tokens": 17242,
+      "cache_read": 0,
+      "input_tokens": 235594,
+      "output_tokens": 1406,
       "reasoning": 0
     }
   },
@@ -158,11 +158,11 @@
     "0cf5181b4b26ccb9"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 413491894,
-      "input_tokens": 605297,
-      "output_tokens": 205480,
+      "cache_read": 133150001,
+      "input_tokens": 23968872,
+      "output_tokens": 467592,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -175,9 +175,9 @@
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 421039926,
-    "input_tokens": 1101354,
-    "output_tokens": 236912,
+    "cache_read": 140698033,
+    "input_tokens": 24464929,
+    "output_tokens": 499024,
     "reasoning": 16179
   }
 }

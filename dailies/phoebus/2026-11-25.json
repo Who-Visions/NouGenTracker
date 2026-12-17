@@ -3,16 +3,16 @@
   "date": "2026-11-25",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 10537106,
-    "input_tokens": 155046,
-    "output_tokens": 51284,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 41765248,
-    "input_tokens": 630223,
-    "output_tokens": 21578,
+    "cache_read": 84135688,
+    "input_tokens": 13246971,
+    "output_tokens": 144263,
     "reasoning": 892
   },
   "generated_at": "2026-11-26T22:44:08-05:00",
@@ -27,39 +27,32 @@
       "output_tokens": 0,
       "reasoning": 0
     },
-    "Claude Opus 5.5 (Low) (estimated)": {
+    "claude-opus-5-5-low": {
       "cache_creation": 0,
-      "cache_read": 135048,
-      "input_tokens": 6057,
-      "output_tokens": 362,
+      "cache_read": 491864,
+      "input_tokens": 489449,
+      "output_tokens": 764,
       "reasoning": 0
     },
-    "Gemini 4 Carbon (Low) (estimated)": {
+    "gemini-4-carbon": {
       "cache_creation": 0,
-      "cache_read": 503214,
-      "input_tokens": 28026,
-      "output_tokens": 13013,
+      "cache_read": 7663904,
+      "input_tokens": 4355490,
+      "output_tokens": 60716,
       "reasoning": 0
     },
-    "Gemini 4 Carbon (Medium) (estimated)": {
+    "gemini-4-hydrogen": {
       "cache_creation": 0,
-      "cache_read": 1033448,
-      "input_tokens": 34580,
-      "output_tokens": 7942,
+      "cache_read": 30313159,
+      "input_tokens": 6911058,
+      "output_tokens": 55813,
       "reasoning": 0
     },
-    "Gemini 4 Hydrogen (Low) (estimated)": {
+    "gemini-4-neon": {
       "cache_creation": 0,
-      "cache_read": 8127175,
-      "input_tokens": 61204,
-      "output_tokens": 26796,
-      "reasoning": 0
-    },
-    "Gemini 4 Neon (Low) (estimated)": {
-      "cache_creation": 0,
-      "cache_read": 738221,
-      "input_tokens": 25179,
-      "output_tokens": 3171,
+      "cache_read": 3901513,
+      "input_tokens": 860751,
+      "output_tokens": 5392,
       "reasoning": 0
     },
     "gpt-6-luna": {
