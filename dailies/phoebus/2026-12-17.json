@@ -9,22 +9,22 @@
     "reasoning": 0
   },
   "exact": {
-    "cache_creation": 1467357,
-    "cache_read": 27056044,
-    "input_tokens": 260196,
-    "output_tokens": 54693,
+    "cache_creation": 1790776,
+    "cache_read": 27378811,
+    "input_tokens": 260200,
+    "output_tokens": 55342,
     "reasoning": 914
   },
-  "generated_at": "2026-12-17T20:56:19-05:00",
+  "generated_at": "2026-12-18T01:01:35-05:00",
   "generated_by": "claude-cli",
-  "invocations": 142,
+  "invocations": 144,
   "machine": "phoebus",
   "models": {
     "claude-sonnet-5-5": {
-      "cache_creation": 1467357,
-      "cache_read": 26039002,
-      "input_tokens": 206,
-      "output_tokens": 48460,
+      "cache_creation": 1790776,
+      "cache_read": 26361769,
+      "input_tokens": 210,
+      "output_tokens": 49109,
       "reasoning": 0
     },
     "gemini-4-neon": {
@@ -42,17 +42,17 @@
       "reasoning": 914
     }
   },
-  "partial": true,
+  "partial": false,
   "provider_stats": {
     "Claude Code": {
-      "cache_hit_ratio": 0.9466,
-      "cache_write_tokens": 1467357,
+      "cache_hit_ratio": 0.9364,
+      "cache_write_tokens": 1790776,
       "distinct_sessions": 2,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
-      "total_tokens": 27555025,
-      "uncached_input_tokens": 1467563
+      "total_tokens": 28201864,
+      "uncached_input_tokens": 1790986
     },
     "OpenAI Codex": {
       "cache_hit_ratio": 0.7899,
@@ -155,10 +155,10 @@
       "reasoning": 0
     },
     "Claude Code": {
-      "cache_creation": 1467357,
-      "cache_read": 26039002,
-      "input_tokens": 206,
-      "output_tokens": 48460,
+      "cache_creation": 1790776,
+      "cache_read": 26361769,
+      "input_tokens": 210,
+      "output_tokens": 49109,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -170,10 +170,10 @@
     }
   },
   "totals": {
-    "cache_creation": 1467357,
-    "cache_read": 27056044,
-    "input_tokens": 260196,
-    "output_tokens": 54693,
+    "cache_creation": 1790776,
+    "cache_read": 27378811,
+    "input_tokens": 260200,
+    "output_tokens": 55342,
     "reasoning": 914
   }
 }
