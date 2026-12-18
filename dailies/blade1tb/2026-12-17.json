@@ -15,7 +15,7 @@
     "output_tokens": 111169,
     "reasoning": 350
   },
-  "generated_at": "2026-12-17T22:51:58-05:00",
+  "generated_at": "2026-12-18T02:50:37-05:00",
   "generated_by": "claude-cli",
   "invocations": 324,
   "machine": "blade1tb",
@@ -56,7 +56,7 @@
       "reasoning": 126
     }
   },
-  "partial": true,
+  "partial": false,
   "provider_stats": {
     "Claude Code": {
       "cache_hit_ratio": 0.9395,
