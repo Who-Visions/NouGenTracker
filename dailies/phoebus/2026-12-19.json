@@ -10,21 +10,21 @@
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 299873,
-    "input_tokens": 302913,
-    "output_tokens": 478,
+    "cache_read": 899811,
+    "input_tokens": 610266,
+    "output_tokens": 828,
     "reasoning": 0
   },
-  "generated_at": "2026-12-19T09:54:30-05:00",
+  "generated_at": "2026-12-19T17:36:08-05:00",
   "generated_by": "claude-cli",
-  "invocations": 2,
+  "invocations": 5,
   "machine": "phoebus",
   "models": {
     "gemini-4-neon": {
       "cache_creation": 0,
-      "cache_read": 299873,
-      "input_tokens": 302913,
-      "output_tokens": 478,
+      "cache_read": 899811,
+      "input_tokens": 610266,
+      "output_tokens": 828,
       "reasoning": 0
     }
   },
@@ -32,23 +32,26 @@
   "provider_stats": {},
   "schema": 3,
   "sketch": [
+    "2293123f821d47a8",
     "460d58501b0894a9",
-    "b542a4dc3198304a"
+    "514c61cff3fa19de",
+    "b542a4dc3198304a",
+    "d08a8c1cb71dfe0c"
   ],
   "sources": {
     "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 299873,
-      "input_tokens": 302913,
-      "output_tokens": 478,
+      "cache_read": 899811,
+      "input_tokens": 610266,
+      "output_tokens": 828,
       "reasoning": 0
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 299873,
-    "input_tokens": 302913,
-    "output_tokens": 478,
+    "cache_read": 899811,
+    "input_tokens": 610266,
+    "output_tokens": 828,
     "reasoning": 0
   }
 }
