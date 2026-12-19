@@ -15,9 +15,9 @@
     "output_tokens": 248735,
     "reasoning": 10754
   },
-  "generated_at": "2026-12-18T21:37:58-05:00",
+  "generated_at": "2026-12-19T01:42:48-05:00",
   "generated_by": "claude-cli",
-  "invocations": 717,
+  "invocations": 718,
   "machine": "phoebus",
   "models": {
     "<synthetic>": {
@@ -49,7 +49,7 @@
       "reasoning": 10754
     }
   },
-  "partial": true,
+  "partial": false,
   "provider_stats": {
     "Claude Code": {
       "cache_hit_ratio": 0.9798,
