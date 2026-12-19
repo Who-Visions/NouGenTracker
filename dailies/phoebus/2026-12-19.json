@@ -1,0 +1,54 @@
+{
+  "counter": "1d7a1e6b631b",
+  "date": "2026-12-19",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 299873,
+    "input_tokens": 302913,
+    "output_tokens": 478,
+    "reasoning": 0
+  },
+  "generated_at": "2026-12-19T05:48:38-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 2,
+  "machine": "phoebus",
+  "models": {
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 299873,
+      "input_tokens": 302913,
+      "output_tokens": 478,
+      "reasoning": 0
+    }
+  },
+  "partial": true,
+  "provider_stats": {},
+  "schema": 3,
+  "sketch": [
+    "460d58501b0894a9",
+    "b542a4dc3198304a"
+  ],
+  "sources": {
+    "Antigravity (DB)": {
+      "cache_creation": 0,
+      "cache_read": 299873,
+      "input_tokens": 302913,
+      "output_tokens": 478,
+      "reasoning": 0
+    }
+  },
+  "totals": {
+    "cache_creation": 0,
+    "cache_read": 299873,
+    "input_tokens": 302913,
+    "output_tokens": 478,
+    "reasoning": 0
+  }
+}
