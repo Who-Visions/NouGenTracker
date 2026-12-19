@@ -1714,6 +1714,12 @@ def _lookup_price_schedule(price_schedule: dict, key: str, when) -> tuple | None
     than 366 days past today is far-future, not a real usage day — it
     returns None so the caller falls back to the flat table instead of
     billing at the highest published rate.
+
+    A band may carry exact `starts_at`/`ends_at` instants (Ember 1.1:
+    free through 23:59 Pacific Dec 15, paid from 2026-12-16T08:00:00Z).
+    A datetime caller is split at that instant instead of UTC midnight,
+    so Dec 15 evening Pacific does not price paid eight hours early.
+    Day-granularity callers keep the date compare.
     """
     if not price_schedule or when is None:
         return None
@@ -1728,7 +1734,26 @@ def _lookup_price_schedule(price_schedule: dict, key: str, when) -> tuple | None
         return None
     if day > (datetime.date.today() + datetime.timedelta(days=_SCHEDULE_FUTURE_HORIZON_DAYS)).isoformat():
         return None
-    for start, end, price in entries:
+    instant = None
+    if issubclass(type(when), datetime.datetime):
+        try:
+            tz = datetime.datetime.tzinfo.__get__(when, datetime.datetime)
+            aware = when if tz is not None else datetime.datetime.replace(when, tzinfo=datetime.timezone.utc)
+            instant = datetime.datetime.astimezone(aware, datetime.timezone.utc)
+        except Exception:
+            instant = None
+    for entry in entries:
+        start, end, price = entry[0], entry[1], entry[2]
+        starts_at = entry[3] if len(entry) > 3 else None
+        ends_at = entry[4] if len(entry) > 4 else None
+        if instant is not None and (starts_at or ends_at):
+            if starts_at and instant < datetime.datetime.fromisoformat(starts_at.replace("Z", "+00:00")):
+                continue
+            if ends_at and instant >= datetime.datetime.fromisoformat(ends_at.replace("Z", "+00:00")):
+                continue
+            if not starts_at and day < start:
+                continue
+            return price
         if start <= day and (end is None or day <= end):
             return price
     return None
@@ -1752,6 +1777,7 @@ def resolve_exact_price(
     # historical cache, live-fetch gating — treats it exactly like a call
     # with no date and falls back to the flat table. `_lookup_price_schedule`
     # and `resolve_historical_cache_price` validate again for direct callers.
+    raw_when = when  # instant preserved for starts_at/ends_at bands
     when = _validated_day(when)
 
     # Hop 1: Env override
@@ -1766,14 +1792,14 @@ def resolve_exact_price(
         # price band must never answer for a date in a different band (e.g. today's
         # intro-price snapshot answering for a post-intro date).
         if price_schedule:
-            sched = _lookup_price_schedule(price_schedule, key, when)
+            sched = _lookup_price_schedule(price_schedule, key, raw_when)
             if sched is not None:
                 logger.info("[ladder hop 2] PRICE_SCHEDULE hit for %s at %s -> %s", key, when, sched)
                 return sched
         # Live/cached extracted schedules outrank flat snapshots when a date crosses a published band
         _, is_valid = load_cache(cache_path)
         if _MEMORY_SCHEDULES:
-            cached_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, when)
+            cached_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, raw_when)
             if cached_sched is not None:
                 logger.info("[ladder hop 2] Cached schedule hit for %s at %s -> %s", key, when, cached_sched)
                 return cached_sched
@@ -1784,7 +1810,7 @@ def resolve_exact_price(
             if unattempted:
                 fetched = fetch_all_vendors(cache_path=cache_path, baseline_pricing=fallback_pricing)
                 if _MEMORY_SCHEDULES:
-                    live_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, when)
+                    live_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, raw_when)
                     if live_sched is not None:
                         inp, out, cache_read = live_sched[:3]
                         return (inp, out, cache_read, LIVE)
