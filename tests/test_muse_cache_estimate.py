@@ -1,5 +1,5 @@
 import unittest
-from muse_cache_estimate import estimate, estimate_rows
+from muse_cache_estimate import chain_estimate, estimate, estimate_rows
 
 class TestMuseCacheEstimate(unittest.TestCase):
     def test_fresh_is_total_minus_reread(self):
@@ -15,10 +15,6 @@ class TestMuseCacheEstimate(unittest.TestCase):
         with self.assertRaises(ValueError):
             estimate(100, 200)
 
-if __name__ == "__main__":
-    unittest.main()
-
-from muse_cache_estimate import chain_estimate
 class TestChain(unittest.TestCase):
     def test_example_components(self):
         # synthetic rows reproducing chain math: root 100->150->120, child 80->80
@@ -58,4 +54,8 @@ class TestNoCacheCeiling(unittest.TestCase):
         self.assertEqual(r["money"]["cost_range"], [0.15, 0.15])
         self.assertEqual(r["money"]["no_cache_cost"], 0.26)
         self.assertGreaterEqual(r["money"]["no_cache_cost"], max(r["money"]["cost_range"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
 
