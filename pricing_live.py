@@ -1710,9 +1710,13 @@ def _lookup_price_schedule(price_schedule: dict, key: str, when) -> tuple | None
     if day > (datetime.date.today() + datetime.timedelta(days=_SCHEDULE_FUTURE_HORIZON_DAYS)).isoformat():
         return None
     instant = None
-    if isinstance(when, datetime.datetime):
-        aware = when if when.tzinfo is not None else when.replace(tzinfo=datetime.timezone.utc)
-        instant = aware.astimezone(datetime.timezone.utc)
+    if issubclass(type(when), datetime.datetime):
+        try:
+            tz = datetime.datetime.tzinfo.__get__(when, datetime.datetime)
+            aware = when if tz is not None else datetime.datetime.replace(when, tzinfo=datetime.timezone.utc)
+            instant = datetime.datetime.astimezone(aware, datetime.timezone.utc)
+        except Exception:
+            instant = None
     for entry in entries:
         start, end, price = entry[0], entry[1], entry[2]
         starts_at = entry[3] if len(entry) > 3 else None
