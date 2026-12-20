@@ -9,29 +9,29 @@
     "reasoning": 0
   },
   "exact": {
-    "cache_creation": 1081982,
-    "cache_read": 70684624,
-    "input_tokens": 888447,
-    "output_tokens": 220047,
+    "cache_creation": 1425041,
+    "cache_read": 70863886,
+    "input_tokens": 888453,
+    "output_tokens": 220758,
     "reasoning": 4388
   },
-  "generated_at": "2026-12-20T14:12:44-05:00",
+  "generated_at": "2026-12-20T18:18:55-05:00",
   "generated_by": "claude-cli",
-  "invocations": 516,
+  "invocations": 519,
   "machine": "phoebus",
   "models": {
     "claude-opus-5-5": {
-      "cache_creation": 603836,
-      "cache_read": 28899851,
-      "input_tokens": 304,
-      "output_tokens": 52100,
+      "cache_creation": 783236,
+      "cache_read": 29079113,
+      "input_tokens": 308,
+      "output_tokens": 52184,
       "reasoning": 0
     },
     "claude-sonnet-5-5": {
-      "cache_creation": 478146,
+      "cache_creation": 641805,
       "cache_read": 33997605,
-      "input_tokens": 314,
-      "output_tokens": 80074,
+      "input_tokens": 316,
+      "output_tokens": 80701,
       "reasoning": 0
     },
     "gemini-4-neon": {
@@ -52,14 +52,14 @@
   "partial": true,
   "provider_stats": {
     "Claude Code": {
-      "cache_hit_ratio": 0.9831,
-      "cache_write_tokens": 1081982,
+      "cache_hit_ratio": 0.9779,
+      "cache_write_tokens": 1425041,
       "distinct_sessions": 2,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
-      "total_tokens": 64112230,
-      "uncached_input_tokens": 1082600
+      "total_tokens": 64635268,
+      "uncached_input_tokens": 1425665
     },
     "OpenAI Codex": {
       "cache_hit_ratio": 0.9477,
@@ -146,12 +146,12 @@
     "1f503176c7b15fa3",
     "1fe4cfa49ebb99e5",
     "20037001dbc90aa0",
+    "20123d4b4a098031",
     "201f982144d6888a",
     "208befb8400312e2",
     "2113bb1a20191c52",
     "215b849899167350",
-    "22d8ca709da4ca8d",
-    "23f440c0463a2efd"
+    "22d8ca709da4ca8d"
   ],
   "sources": {
     "Antigravity (DB)": {
@@ -162,10 +162,10 @@
       "reasoning": 0
     },
     "Claude Code": {
-      "cache_creation": 1081982,
-      "cache_read": 62897456,
-      "input_tokens": 618,
-      "output_tokens": 132174,
+      "cache_creation": 1425041,
+      "cache_read": 63076718,
+      "input_tokens": 624,
+      "output_tokens": 132885,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -177,10 +177,10 @@
     }
   },
   "totals": {
-    "cache_creation": 1081982,
-    "cache_read": 70684624,
-    "input_tokens": 888447,
-    "output_tokens": 220047,
+    "cache_creation": 1425041,
+    "cache_read": 70863886,
+    "input_tokens": 888453,
+    "output_tokens": 220758,
     "reasoning": 4388
   }
 }
