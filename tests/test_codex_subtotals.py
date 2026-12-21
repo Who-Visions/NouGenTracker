@@ -38,16 +38,30 @@ def test_codex_rollout_ignores_repeated_snapshots_and_preserves_cache():
     assert folded["output_tokens"] == 4
 
 
-def test_codex_rollout_counts_snapshot_without_totals():
+def test_codex_rollout_counts_snapshot_without_totals_once():
     first = {"input_tokens": 100, "cached_input_tokens": 80, "output_tokens": 10}
-    _, baseline = codex_rollout_usage(
+    _, state = codex_rollout_usage(
         {"total_token_usage": first, "last_token_usage": first}, None
     )
-    lone = {"input_tokens": 7, "output_tokens": 2}
-    usage, kept = codex_rollout_usage({"last_token_usage": lone}, baseline)
+    lone = {"input_tokens": 7, "cached_input_tokens": 5, "output_tokens": 2}
+    usage, state = codex_rollout_usage({"last_token_usage": lone}, state)
     assert usage == lone
-    assert kept == baseline
-    assert codex_rollout_usage({}, baseline) == ({}, baseline)
+    assert codex_rollout_usage({}, state) == ({}, state)
+    # Next cumulative snapshot covers the lone call plus one new call.
+    after = {"input_tokens": 117, "cached_input_tokens": 90, "output_tokens": 15}
+    usage, _ = codex_rollout_usage({"total_token_usage": after}, state)
+    assert usage == {"input_tokens": 10, "cached_input_tokens": 5, "output_tokens": 3}
+
+
+def test_codex_rollout_counter_reset_counts_last_call():
+    big = {"input_tokens": 500, "output_tokens": 50}
+    _, state = codex_rollout_usage({"total_token_usage": big}, None)
+    small = {"input_tokens": 20, "output_tokens": 3}
+    usage, state = codex_rollout_usage(
+        {"total_token_usage": small, "last_token_usage": small}, state
+    )
+    assert usage == small
+    assert state["base"]["input_tokens"] == 20
 
 
 # A real delta lifted from a 2026-08-27 rollout. Note input + output == total,
