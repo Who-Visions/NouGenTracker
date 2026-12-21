@@ -38,6 +38,18 @@ def test_codex_rollout_ignores_repeated_snapshots_and_preserves_cache():
     assert folded["output_tokens"] == 4
 
 
+def test_codex_rollout_counts_snapshot_without_totals():
+    first = {"input_tokens": 100, "cached_input_tokens": 80, "output_tokens": 10}
+    _, baseline = codex_rollout_usage(
+        {"total_token_usage": first, "last_token_usage": first}, None
+    )
+    lone = {"input_tokens": 7, "output_tokens": 2}
+    usage, kept = codex_rollout_usage({"last_token_usage": lone}, baseline)
+    assert usage == lone
+    assert kept == baseline
+    assert codex_rollout_usage({}, baseline) == ({}, baseline)
+
+
 # A real delta lifted from a 2026-08-27 rollout. Note input + output == total,
 # with cached and reasoning excluded -- that identity is the whole proof.
 REAL = {

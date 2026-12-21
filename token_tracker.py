@@ -1356,7 +1356,9 @@ def codex_rollout_usage(info, previous):
     last = info.get("last_token_usage") or {}
     total = info.get("total_token_usage") or {}
     if not total:
-        return last if previous is None else {}, previous
+        # No cumulative counter on this snapshot: count the reported call
+        # rather than drop it, and keep the existing baseline.
+        return last, previous
     fields = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens",
               "output_tokens", "reasoning_output_tokens", "total_tokens")
     current = {field: int(total.get(field) or 0) for field in fields}
