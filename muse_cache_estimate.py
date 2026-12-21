@@ -52,10 +52,12 @@ def chain_estimate(rows, root_agent_id=None, rates=None):
             chain_fresh += max(0, cur["input_tokens"] - prev["input_tokens"])
     output = sum(r.get("output_tokens", 0) for r in rows)
     total_input = first_row_sum + chain_cached + chain_fresh
-    fresh_point = chain_fresh
-    cached_point = total_input - chain_fresh
     inherited = first_row_sum - root_first
     cached_low, cached_high = chain_cached, chain_cached + inherited
+    # First input of an identified root is fresh in the point model.
+    # Without a known root, don't assume any first row was inherited.
+    cached_point = cached_high if root_agent_id in by else cached_low
+    fresh_point = total_input - cached_point
     result = {
         "total_input": total_input, "output": output,
         "first_row_sum": first_row_sum, "root_first_input": root_first,

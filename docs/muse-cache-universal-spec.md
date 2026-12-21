@@ -22,10 +22,9 @@ Sum every agent's first-row input: `first_row_sum`.
 `total_input = first_row_sum + chain_cached + chain_fresh`
 
 ## Point estimate
-- `fresh_point = chain_fresh`
-- `cached_point = total_input - chain_fresh`
-Spawned-agent and root first rows count as cached re-reads (context built
-before period's first turn), not fresh. Do not add root first input to fresh.
+- When a root is identified, `cached_point = chain_cached + inherited`; its first input is fresh in the point model.
+- Without a known root, `cached_point = chain_cached`; no first input is assumed inherited.
+- `fresh_point = total_input - cached_point`.
 
 ## Proven floor and range
 - inferred overlap = `chain_cached / total_input` (from token counts alone; not proof of a cache hit, since a compacted or rewritten context can be the same length)
@@ -34,7 +33,7 @@ before period's first turn), not fresh. Do not add root first input to fresh.
 - `cached_high = chain_cached + inherited`, inherited = `first_row_sum - root_first_input`
 - `fresh_high = total_input - cached_low`
 - `fresh_low = total_input - cached_high`
-`cached_point` can exceed `cached_high` by `root_first_input`, by design.
+The point stays inside the conditional range; the guaranteed floor is separate.
 
 ## Money rows (always all five)
 1. Flat cost (all input at input rate)
@@ -59,5 +58,5 @@ reconciling turn replacing old estimate in place, never double-count.
 Muse Spark 1.3, $1.25 input / $4.25 output / $0.15 cache-read per million,
 Dec 10 2026: total input 910,248,260; output 3,585,191;
 first_row_sum 752,797,956; chain_cached 119,166,346; chain_fresh 38,283,958.
-Proven floor 13.1% cached. Cached_point 871,964,302 (95.794%; corrected 2026-12-11, was 871,814,931, +149,371 = total 910,248,260 − chain_fresh 38,283,958).
+Historical 2.0 inferred overlap was 13.1%, not a guaranteed floor. Historical 2.0 cached_point 871,964,302 (95.794%; corrected 2026-12-11, was 871,814,931, +149,371 = total 910,248,260 − chain_fresh 38,283,958).
 Flat $1,153.05; cached cost $193.89; saved $959.16; savings share 83.2%.
