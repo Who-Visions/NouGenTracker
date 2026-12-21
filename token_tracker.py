@@ -1351,6 +1351,25 @@ def parse_antigravity():
     return by_day, by_model, totals, total_transcripts_scanned, records, len(active_cascade_ids), rpc_scanned_invocations, fallback_invocations_estimated
 
 # --- Parse Codex Logs ---
+def codex_rollout_usage(info, previous):
+    """Return the usage increment and the next cumulative baseline."""
+    last = info.get("last_token_usage") or {}
+    total = info.get("total_token_usage") or {}
+    if not total:
+        return last if previous is None else {}, previous
+    fields = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens",
+              "output_tokens", "reasoning_output_tokens", "total_tokens")
+    current = {field: int(total.get(field) or 0) for field in fields}
+    if previous is None:
+        # A resumed rollout can begin with totals carried from earlier turns.
+        return last, current
+    delta = {field: current[field] - previous[field] for field in fields}
+    if any(value < 0 for value in delta.values()):
+        # A reset starts a new counter epoch. Use only the reported last call.
+        return last, current
+    return (delta if any(delta.values()) else {}), current
+
+
 def parse_codex():
     by_day = defaultdict(lambda: defaultdict(int))
     by_model = defaultdict(lambda: defaultdict(int))
@@ -1375,6 +1394,7 @@ def parse_codex():
                 continue
             
             sessions_scanned += 1
+            previous_usage = None
             try:
                 with open(rollout_path, encoding="utf-8", errors="ignore") as f:
                     for line in f:
@@ -1388,7 +1408,7 @@ def parse_codex():
                             payload = rec.get("payload") or {}
                             if payload.get("type") == "token_count":
                                 info = payload.get("info") or {}
-                                usage = info.get("last_token_usage") or {}
+                                usage, previous_usage = codex_rollout_usage(info, previous_usage)
                                 if not usage: continue
                                 
                                 folded = fold_openai_usage(usage)

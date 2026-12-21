@@ -17,7 +17,25 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from token_tracker import fold_openai_usage, model_bill
+from token_tracker import codex_rollout_usage, fold_openai_usage, model_bill
+
+
+def test_codex_rollout_ignores_repeated_snapshots_and_preserves_cache():
+    first = {"input_tokens": 100, "cached_input_tokens": 80, "output_tokens": 10}
+    final = {"input_tokens": 160, "cached_input_tokens": 125, "output_tokens": 14}
+    usage, baseline = codex_rollout_usage(
+        {"total_token_usage": first, "last_token_usage": first}, None
+    )
+    assert usage == first
+    repeated, baseline = codex_rollout_usage(
+        {"total_token_usage": first, "last_token_usage": first}, baseline
+    )
+    assert repeated == {}
+    usage, _ = codex_rollout_usage({"total_token_usage": final}, baseline)
+    folded = fold_openai_usage(usage)
+    assert folded["input_tokens"] == 15
+    assert folded["cache_read"] == 45
+    assert folded["output_tokens"] == 4
 
 
 # A real delta lifted from a 2026-08-27 rollout. Note input + output == total,
