@@ -46,17 +46,19 @@ def test_text_shadow_bill_uses_catalog_fallback(model, rates):
 
 def test_no_nan_negative_or_missing_provenance_in_catalog():
     data = catalog.load_catalog()
-    # 195 models / 97 aliases (2026-12-08: +muse-ember-1.1 from Meta's page, free
+    # 197 models / 97 aliases (2026-12-23: +claude-opus-5-6 and claude-sonnet-5-6 from
+    # Anthropic's page, same rates as 5.5); before that
+    # 195 / 97 (2026-12-08: +muse-ember-1.1 from Meta's page, free
     # through 2026-12-15, $0.07/$0.002/$0.35 from 2026-12-16); before that
     # 194 / 97 (2026-12-01: +claude-fable-5-2 and claude-haiku-5-5 from Anthropic's page); before that 192 / 95: the 185 / 89 of 2026-11-25 (which added Muse Spark) plus the
     # 2026-12-01 re-read of the Meta page: +7 records (Wonder, Spark 1.2/1.1/1.2-contributor,
     # Ember, Image, Voice Transcribe) and +6 Wonder/Ember alias spellings.
-    assert len(data["models"]) == 195
+    assert len(data["models"]) == 197
     assert len(data["aliases"]) == 97
     for record in data["models"].values():
         assert record["source_url"].startswith("https://")
-        # The 2026-09-29 snapshot; the Meta rows were verified later (2026-11-25, re-read 2026-12-01, Ember 1.1 2026-12-08).
-        assert record["verified_on"] in ("2026-09-29", "2026-11-25", "2026-12-01", "2026-12-08")
+        # The 2026-09-29 snapshot; the Meta rows were verified later (2026-11-25, re-read 2026-12-01, Ember 1.1 2026-12-08); the Claude 5.6 rows 2026-12-23.
+        assert record["verified_on"] in ("2026-09-29", "2026-11-25", "2026-12-01", "2026-12-08", "2026-12-23")
         for rates in record["rates"].values():
             assert all(math.isfinite(rate) and rate >= 0 for rate in rates.values())
 
@@ -291,3 +293,21 @@ def test_dotted_spellings_of_the_new_claude_models_resolve(spelling, target):
     got, want = catalog.lookup_model(spelling), catalog.lookup_model(target)
     got.pop("requested_model"), want.pop("requested_model")
     assert got == want
+
+
+def test_ember_1_1_free_window_ends_at_the_pacific_instant_not_utc_midnight():
+    import datetime as dt
+    utc = dt.timezone.utc
+    # Free through 23:59 Pacific Dec 15, 2026; paid from 2026-12-16T08:00:00Z.
+    # Dec 15 20:00 ET is already Dec 16 in UTC but still inside the free window.
+    evening_et = dt.datetime(2026, 12, 16, 1, 0, tzinfo=utc)
+    assert catalog.lookup_model("muse-ember-1.1", evening_et)["rates"]["text"]["input"] == 0.0
+    assert tracker.price_for("muse-ember-1.1", evening_et)[:3] == (0.0, 0.0, 0.0)
+    # One minute before the instant: still free. At the instant: paid.
+    assert catalog.lookup_model("muse-ember-1.1", dt.datetime(2026, 12, 16, 7, 59, tzinfo=utc))["rates"]["text"]["input"] == 0.0
+    paid = dt.datetime(2026, 12, 16, 8, 0, tzinfo=utc)
+    assert catalog.lookup_model("muse-ember-1.1", paid)["rates"]["text"] == {"cache_read": 0.002, "input": 0.07, "output": 0.35}
+    assert tracker.price_for("muse-ember-1.1", paid)[:3] == (0.07, 0.35, 0.002)
+    # Day-granularity callers keep the date boundary.
+    assert catalog.lookup_model("muse-ember-1.1", "2026-12-15")["rates"]["text"]["input"] == 0.0
+    assert catalog.lookup_model("muse-ember-1.1", "2026-12-16")["rates"]["text"]["input"] == 0.07

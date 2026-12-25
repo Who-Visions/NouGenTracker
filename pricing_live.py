@@ -37,6 +37,7 @@ import html
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 import re
 import urllib.error
@@ -845,6 +846,44 @@ def _extract_gemini_section_keys(heading_raw: str, pre_tab_body: str) -> list[st
     return keys
 
 
+_GEMINI_TIER_LABELS = ("standard", "batch", "flex", "priority")
+
+
+def _html_tables_to_markdoc(text: str) -> str:
+    """Rewrite Google's Markdown-with-HTML-tables page into the Markdoc shape the parser reads.
+
+    Google changed pricing.md.txt in December 2026: `## X {#id}` headings, tier names as bare lines
+    and <table> markup. Converting only the syntax keeps every fail-closed gate downstream.
+    """
+    text = re.sub(r'^(##[ \t]+.*?)[ \t]*\{#([^}\s]+)\}[ \t]*$', r'\1 {% id="\2" %}', text, flags=re.MULTILINE)
+
+    def cell(raw: str) -> str:
+        lines = [re.sub(r'[ \t]+', ' ', ln).strip() for ln in raw.splitlines()]
+        # A leading "*" or "---" inside a cell would read as a Markdoc cell or row break.
+        lines = [re.sub(r'^(?:\*[ \t]+|---+$)', '', ln) for ln in lines]
+        return "* " + ("\n  ".join(ln for ln in lines if ln) or "-")
+
+    def table(m: re.Match) -> str:
+        rows = []
+        for row in re.findall(r'<tr[^>]*>([\s\S]*?)</tr>', m.group("table"), re.IGNORECASE):
+            cells = re.findall(r'<t[dh](?:\s[^>]*)?>([\s\S]*?)</t[dh]>', row, re.IGNORECASE)
+            if cells:
+                rows.append("\n".join(cell(c) for c in cells))
+        block = "{% table %}\n" + "\n---\n".join(rows) + "\n{% /table %}"
+        label = m.group("label")
+        if label:
+            block = '{%% tabs %%}\n{%% tab title="%s" %%}\n%s\n{%% /tab %%}\n{%% /tabs %%}' % (label.capitalize(), block)
+        return block
+
+    return re.sub(
+        r'(?:^(?P<label>' + "|".join(_GEMINI_TIER_LABELS) + r')[ \t]*\n\s*)?(?P<table><table[^>]*>[\s\S]*?</table>)',
+        table, text, flags=re.IGNORECASE | re.MULTILINE)
+
+
+def _is_gemini_markdown_with_html_tables(text: str) -> bool:
+    return "<table" in text.lower() and bool(re.search(r'^##[ \t]+.*\{#[^}\s]+\}[ \t]*$', text, re.MULTILINE))
+
+
 def parse_gemini_markdown_pricing_with_schedules(
     text: str,
     as_of: str = None,
@@ -1028,6 +1067,9 @@ def parse_gemini_pricing_with_schedules(text: str, as_of: str = None) -> tuple[d
     """Dispatch Gemini Markdoc or HTML pricing pages and return (models_dict, schedules_dict)."""
     if not text:
         return {}, {}
+    text = text.replace("\r\n", "\n")
+    if "{% table %}" not in text and _is_gemini_markdown_with_html_tables(text):
+        text = _html_tables_to_markdoc(text)
     if "{% table %}" in text:
         return parse_gemini_markdown_pricing_with_schedules(text, as_of=as_of)
     if "<table" in text.lower():
@@ -1297,6 +1339,22 @@ def _read_cache(cache_path: Path = None) -> tuple[dict, bool]:
         return ({}, False)
 
 
+def _replace_with_retry(src: Path, dst: Path) -> None:
+    """os.replace with exponential backoff: Windows denies it while dst is open."""
+    try:
+        attempts = max(1, int(os.environ.get("NOUGEN_PRICING_REPLACE_ATTEMPTS", "6")))
+    except ValueError:
+        attempts = 6
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * 2 ** attempt)
+
+
 def save_cache(
     models: dict,
     source_urls: dict = None,
@@ -1363,27 +1421,23 @@ def save_cache(
             "history": existing_history,
         }
 
-        tmp_path = path.with_suffix(".tmp")
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-
-        # Atomic replace with fallback for Windows file locks
+        # Per-writer tmp name: concurrent processes (scheduled publisher, trackers)
+        # sharing one tmp file block each other's replace on Windows.
+        tmp_path = path.with_name(f"{path.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
-            os.replace(tmp_path, path)
-        except OSError:
-            import time
-            time.sleep(0.05)
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            _replace_with_retry(tmp_path, path)
+        except OSError as replace_err:
+            # Never write the live cache in place: a truncated write here is
+            # what produced the corrupt cache. Keep the last good file; the next
+            # save retries the atomic replace.
+            logger.warning("Pricing cache replace failed, keeping previous cache: %s", replace_err)
+        finally:
             try:
-                os.replace(tmp_path, path)
-            except OSError as replace_err:
-                # Never write the live cache in place: a truncated write here is
-                # what produced the corrupt cache. Keep the last good file and the
-                # tmp copy for inspection; the next save retries the atomic replace.
-                logger.warning("Pricing cache replace failed, keeping previous cache: %s", replace_err)
-                try:
-                    tmp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
         _MEMORY_CACHE = models
         _MEMORY_QUARANTINED = existing_quarantined
@@ -1399,12 +1453,39 @@ def save_cache(
         logger.warning("Failed to save pricing cache to %s: %s", path, e)
 
 
+#: (path, mtime_ns, size) -> history snapshots sorted oldest first, so a report that prices
+#: thousands of (model, day) pairs parses the multi-megabyte cache once per change, not per call.
+_HISTORY_MEMO: dict = {}
+
+
+def _load_history(path: Path) -> list:
+    """History snapshots as (fetched_at, models), oldest first."""
+    st = path.stat()
+    memo_key = (str(path), st.st_mtime_ns, st.st_size)
+    if memo_key in _HISTORY_MEMO:
+        return _HISTORY_MEMO[memo_key]
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    history = data.get("history") or []
+    if not history and data.get("fetched_at") and data.get("models"):
+        history = [{"fetched_at": data["fetched_at"], "models": data["models"]}]
+    snaps = sorted(
+        ((s["fetched_at"], s.get("models") or {}) for s in history if s.get("fetched_at")),
+        key=lambda x: x[0])
+    _HISTORY_MEMO.clear()
+    _HISTORY_MEMO[memo_key] = snaps
+    return snaps
+
+
 def resolve_historical_cache_price(
     key: str,
     when: str | datetime.date | datetime.datetime,
     cache_path: Path = None,
 ) -> tuple | None:
     """Find the latest valid cached price fetched at or before `when`.
+
+    A snapshot that lacks the model (a vendor page that failed to parse, a cache rewritten from a
+    partial fetch) says nothing about its price, so the search continues to older snapshots.
 
     Returns (inp, out, cache_read, CACHED) or None.
     A new live price fetched today will never match a past day, preserving
@@ -1421,38 +1502,13 @@ def resolve_historical_cache_price(
         return None
 
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
-        history = data.get("history") or []
-        if not history and data.get("fetched_at") and data.get("models"):
-            history = [{
-                "fetched_at": data["fetched_at"],
-                "models": data["models"],
-            }]
-
-        eligible = []
-        for snap in history:
-            fa = snap.get("fetched_at")
-            if fa and fa[:10] <= day:
-                eligible.append((fa, snap.get("models", {})))
-
-        if not eligible:
-            return None
-
-        # Pick latest snapshot at or before `day`
-        eligible.sort(key=lambda x: x[0])
-        latest_models = eligible[-1][1]
-
-        if key in latest_models:
-            m = latest_models[key]
-            return (float(m[0]), float(m[1]), float(m[2]), CACHED)
-
         alt_key = key.replace("-", ".") if "-" in key else key.replace(".", "-")
-        if alt_key in latest_models:
-            m = latest_models[alt_key]
-            return (float(m[0]), float(m[1]), float(m[2]), CACHED)
-
+        for fetched_at, models in reversed(_load_history(path)):
+            if fetched_at[:10] > day:
+                continue
+            m = models.get(key) or models.get(alt_key)
+            if m:
+                return (float(m[0]), float(m[1]), float(m[2]), CACHED)
         return None
     except Exception as e:
         logger.warning("Error resolving historical cache price at %s: %s", path, e)
@@ -1542,6 +1598,14 @@ def fetch_all_vendors(
 ) -> dict:
     """Fetch all vendors in authority order, apply Delta Guard, and persist to cache."""
     existing_models, _ = load_cache(cache_path)
+    if not existing_models:
+        # An unreadable cache must not be rewritten from a partial fetch: on 2026-12-16 that dropped
+        # every Gemini row while Google's page was unparseable. Start from the last saved snapshot.
+        try:
+            snaps = _load_history(cache_path or get_cache_path())
+            existing_models = {k: tuple(float(x) for x in v[:3]) for k, v in snaps[-1][1].items()} if snaps else {}
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            logger.info("No earlier price snapshot to carry forward: %s", e)
     combined = dict(existing_models)
     quarantined = dict(_MEMORY_QUARANTINED)
     source_urls = {}
@@ -1714,6 +1778,12 @@ def _lookup_price_schedule(price_schedule: dict, key: str, when) -> tuple | None
     than 366 days past today is far-future, not a real usage day — it
     returns None so the caller falls back to the flat table instead of
     billing at the highest published rate.
+
+    A band may carry exact `starts_at`/`ends_at` instants (Ember 1.1:
+    free through 23:59 Pacific Dec 15, paid from 2026-12-16T08:00:00Z).
+    A datetime caller is split at that instant instead of UTC midnight,
+    so Dec 15 evening Pacific does not price paid eight hours early.
+    Day-granularity callers keep the date compare.
     """
     if not price_schedule or when is None:
         return None
@@ -1728,7 +1798,26 @@ def _lookup_price_schedule(price_schedule: dict, key: str, when) -> tuple | None
         return None
     if day > (datetime.date.today() + datetime.timedelta(days=_SCHEDULE_FUTURE_HORIZON_DAYS)).isoformat():
         return None
-    for start, end, price in entries:
+    instant = None
+    if issubclass(type(when), datetime.datetime):
+        try:
+            tz = datetime.datetime.tzinfo.__get__(when, datetime.datetime)
+            aware = when if tz is not None else datetime.datetime.replace(when, tzinfo=datetime.timezone.utc)
+            instant = datetime.datetime.astimezone(aware, datetime.timezone.utc)
+        except Exception:
+            instant = None
+    for entry in entries:
+        start, end, price = entry[0], entry[1], entry[2]
+        starts_at = entry[3] if len(entry) > 3 else None
+        ends_at = entry[4] if len(entry) > 4 else None
+        if instant is not None and (starts_at or ends_at):
+            if starts_at and instant < datetime.datetime.fromisoformat(starts_at.replace("Z", "+00:00")):
+                continue
+            if ends_at and instant >= datetime.datetime.fromisoformat(ends_at.replace("Z", "+00:00")):
+                continue
+            if not starts_at and day < start:
+                continue
+            return price
         if start <= day and (end is None or day <= end):
             return price
     return None
@@ -1752,6 +1841,7 @@ def resolve_exact_price(
     # historical cache, live-fetch gating — treats it exactly like a call
     # with no date and falls back to the flat table. `_lookup_price_schedule`
     # and `resolve_historical_cache_price` validate again for direct callers.
+    raw_when = when  # instant preserved for starts_at/ends_at bands
     when = _validated_day(when)
 
     # Hop 1: Env override
@@ -1766,14 +1856,14 @@ def resolve_exact_price(
         # price band must never answer for a date in a different band (e.g. today's
         # intro-price snapshot answering for a post-intro date).
         if price_schedule:
-            sched = _lookup_price_schedule(price_schedule, key, when)
+            sched = _lookup_price_schedule(price_schedule, key, raw_when)
             if sched is not None:
                 logger.info("[ladder hop 2] PRICE_SCHEDULE hit for %s at %s -> %s", key, when, sched)
                 return sched
         # Live/cached extracted schedules outrank flat snapshots when a date crosses a published band
         _, is_valid = load_cache(cache_path)
         if _MEMORY_SCHEDULES:
-            cached_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, when)
+            cached_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, raw_when)
             if cached_sched is not None:
                 logger.info("[ladder hop 2] Cached schedule hit for %s at %s -> %s", key, when, cached_sched)
                 return cached_sched
@@ -1784,7 +1874,7 @@ def resolve_exact_price(
             if unattempted:
                 fetched = fetch_all_vendors(cache_path=cache_path, baseline_pricing=fallback_pricing)
                 if _MEMORY_SCHEDULES:
-                    live_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, when)
+                    live_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, raw_when)
                     if live_sched is not None:
                         inp, out, cache_read = live_sched[:3]
                         return (inp, out, cache_read, LIVE)
@@ -1935,7 +2025,7 @@ def resolve_price(
         # 2, checked before this ever runs) says otherwise, so this is a safe
         # last resort, not a guess at a new number.
         suffixes = variant_suffixes or (
-            "high", "xhigh", "max", "ultra", "medium", "low", "minimal", "thinking", "latest", "preview", "customtools"
+            "high", "xhigh", "max", "ultra", "medium", "low", "minimal", "thinking", "latest", "preview", "customtools", "tiered"
         )
         parts = key.split("-")
         while len(parts) > 1 and (parts[-1].lower() in suffixes or parts[-1].isdigit()):

@@ -1,5 +1,6 @@
-// Google Gemini: https://ai.google.dev/gemini-api/docs/pricing.md.txt (Markdoc), HTML fallback
-// is not attempted: a page the Markdoc reader cannot read shows as unknown.
+// Google Gemini: https://ai.google.dev/gemini-api/docs/pricing.md.txt. Reads the Markdoc page and
+// the Markdown-with-HTML-tables page Google switched to in December 2026 (rewritten to the Markdoc
+// shape first). The rendered HTML page is not attempted: an unreadable page shows as unknown.
 // Reads the Standard tab of each model section. Prompt-size tiers ("<= 200k") and dated
 // schedules ("through November 30, 2026" / "starting December 1, 2026") become bands, so a
 // turn is priced by its own size and its own date.
@@ -10,6 +11,35 @@ const FEATURES = [
   ['output', /^output price/i],
   ['cache_read', /^context caching price/i],
 ];
+
+// Ids Google's docs redirect to a differently named model page.
+const REDIRECTED_IDS = { 'gemini-helium': ['gemini-4-helium'] };
+
+const decode = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+
+function toMarkdoc(text) {
+  if (/\{%\s*table\s*%\}/.test(text) || !/<table/i.test(text)) return text;
+  const cell = (raw) => {
+    const lines = decode(raw.replace(/<br\s*\/?>/gi, '\n').replace(/<\/?[a-z][^>]*>/gi, ' '))
+      .split('\n')
+      // A leading "*" or "---" inside a cell would read as a Markdoc cell or row break.
+      .map((l) => l.replace(/[ \t]+/g, ' ').trim().replace(/^(?:\*\s+|-{3,}$)/, ''))
+      .filter(Boolean);
+    return `* ${lines.join('\n  ') || '-'}`;
+  };
+  return text
+    .replace(/^(##[ \t]+.*?)[ \t]*\{#([^}\s]+)\}[ \t]*$/gm, '$1 {% id="$2" %}')
+    .replace(/(?:^(standard|batch|flex|priority)[ \t]*\n\s*)?(<table[^>]*>[\s\S]*?<\/table>)/gim, (_, label, table) => {
+      const body = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]
+        .map((r) => [...r[1].matchAll(/<t[dh](?:\s[^>]*)?>([\s\S]*?)<\/t[dh]>/gi)].map((c) => cell(c[1])).join('\n'))
+        .filter(Boolean)
+        .join('\n---\n');
+      const block = `{% table %}\n${body}\n{% /table %}`;
+      if (!label) return block;
+      const title = label[0].toUpperCase() + label.slice(1).toLowerCase();
+      return `{% tabs %}\n{% tab title="${title}" %}\n${block}\n{% /tab %}\n{% /tabs %}`;
+    });
+}
 
 function standardTable(body) {
   const tab = body.match(/\{%\s*tab title="Standard"\s*%\}([\s\S]*?)\{%\s*\/tab\s*%\}/);
@@ -87,7 +117,7 @@ export function parseGemini(text) {
   const models = [];
   const rejected = [];
   if (!text) return { models, rejected };
-  const sections = String(text).split(/\n(?=## )/);
+  const sections = toMarkdoc(String(text).replace(/\r\n/g, '\n')).split(/\n(?=## )/);
   for (const section of sections) {
     const head = section.match(/^## (.*?)\s*\{%\s*id="([^"]+)"\s*%\}/);
     if (!head) continue;
@@ -166,6 +196,7 @@ export function parseGemini(text) {
     // ids mentioned in callouts such as "requests now route to ...".
     const badge = section.match(/^\s*\*\[`[^\n]*$/m);
     const aliases = badge ? [...badge[0].matchAll(/`((?:gemini|gemma)[a-z0-9.\-]*)`/g)].map((m) => normalizeModel(m[1])) : [];
+    aliases.push(...(REDIRECTED_IDS[id] || []));
     models.push({ provider: 'google', model: id, display, notes: notes.length ? notes.join('; ') : null, aliases: [...new Set(aliases)].filter((a) => a !== id), bands, ...(unit_prices.length ? { unit_prices } : {}) });
   }
   return { models, rejected };
