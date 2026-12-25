@@ -400,7 +400,9 @@ export async function fleetHistory({ fetchImpl, cache = null, window = '7d', sin
     view.days_missing = Math.max(0, view.days_missing - unread);
     view.missing_days = view.missing_days.filter((d) => d < next_since);
   }
-  return { ...view, next_since, complete: !next_since, repo_tree: listing.sha, listing_truncated: !!listing.truncated };
+  const stale = !!listing.stale;
+  if (stale) view.warnings = [...view.warnings, 'GitHub refused the listing refresh: totals use the last good file list (up to 7 days old) and may miss newer dailies'];
+  return { ...view, next_since, complete: !next_since && !stale, repo_tree: listing.sha, listing_truncated: !!listing.truncated, listing_stale: stale };
 }
 
 // Plain-text lines for the MCP tool's content.

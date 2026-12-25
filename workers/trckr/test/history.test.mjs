@@ -210,4 +210,8 @@ test('a refused listing serves the last good copy, and a token is sent when set'
   assert.equal(after.stale, true);
   assert.equal(after.files.length, 1);
   assert.deepEqual(seen, ['Bearer t', undefined]);
+  const h = await fleetHistory({ fetchImpl: async (url) => (url.includes('/git/trees/') ? new Response('', { status: 403 }) : new Response('{}')), cache, window: '7d', now: new Date('2026-12-02T20:00:00Z') });
+  assert.equal(h.listing_stale, true);
+  assert.equal(h.complete, false);
+  assert.match(h.warnings.join(' '), /last good file list/);
 });
