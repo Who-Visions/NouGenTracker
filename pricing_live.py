@@ -37,6 +37,7 @@ import html
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 import re
 import urllib.error
@@ -1338,6 +1339,22 @@ def _read_cache(cache_path: Path = None) -> tuple[dict, bool]:
         return ({}, False)
 
 
+def _replace_with_retry(src: Path, dst: Path) -> None:
+    """os.replace with exponential backoff: Windows denies it while dst is open."""
+    try:
+        attempts = max(1, int(os.environ.get("NOUGEN_PRICING_REPLACE_ATTEMPTS", "6")))
+    except ValueError:
+        attempts = 6
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * 2 ** attempt)
+
+
 def save_cache(
     models: dict,
     source_urls: dict = None,
@@ -1404,27 +1421,23 @@ def save_cache(
             "history": existing_history,
         }
 
-        tmp_path = path.with_suffix(".tmp")
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-
-        # Atomic replace with fallback for Windows file locks
+        # Per-writer tmp name: concurrent processes (scheduled publisher, trackers)
+        # sharing one tmp file block each other's replace on Windows.
+        tmp_path = path.with_name(f"{path.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
-            os.replace(tmp_path, path)
-        except OSError:
-            import time
-            time.sleep(0.05)
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            _replace_with_retry(tmp_path, path)
+        except OSError as replace_err:
+            # Never write the live cache in place: a truncated write here is
+            # what produced the corrupt cache. Keep the last good file; the next
+            # save retries the atomic replace.
+            logger.warning("Pricing cache replace failed, keeping previous cache: %s", replace_err)
+        finally:
             try:
-                os.replace(tmp_path, path)
-            except OSError as replace_err:
-                # Never write the live cache in place: a truncated write here is
-                # what produced the corrupt cache. Keep the last good file and the
-                # tmp copy for inspection; the next save retries the atomic replace.
-                logger.warning("Pricing cache replace failed, keeping previous cache: %s", replace_err)
-                try:
-                    tmp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
         _MEMORY_CACHE = models
         _MEMORY_QUARANTINED = existing_quarantined
