@@ -29,6 +29,7 @@ Hardened Pricing Pipeline Contract:
      Gemini: https://ai.google.dev/gemini-api/docs/pricing
 """
 
+import time
 import datetime
 import decimal
 from decimal import Decimal, ROUND_HALF_EVEN
@@ -36,6 +37,7 @@ import html
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 import re
 import urllib.error
@@ -170,7 +172,11 @@ CLAUDE_CACHE_RATIO_BY_FAMILY = {
 }
 
 
-_RATIO_CLAUSE = re.compile(r"(\d*\.\d+)\s*x\s+on\s+((?:Claude\s+[A-Za-z]+\s+[\d.]+(?:\s*(?:,|and)\s*)?)+)", re.I)
+_RATIO_LIST = r"((?:Claude\s+[A-Za-z]+\s+[\d.]+(?:\s*,\s*(?:and\s+)?|\s+and\s+)?)+)"
+# "0.05x on Claude Opus 5.5"
+_RATIO_CLAUSE = re.compile(r"(\d*\.\d+)\s*x\s+on\s+" + _RATIO_LIST, re.I)
+# "... on Claude Fable 5.2, Claude Mythos 5.2, and Claude Fable 5.1 are priced at 0.025x the base input price"
+_RATIO_CLAUSE_AFTER = re.compile(r"\bon\s+" + _RATIO_LIST + r"[^.|]*?(\d*\.\d+)\s*x", re.I)
 _RATIO_MODEL = re.compile(r"Claude\s+([A-Za-z]+)\s+([\d.]+)", re.I)
 
 
@@ -182,11 +188,15 @@ def learn_claude_cache_ratios(text: str) -> dict:
     and gate 2.c then rejects that family's genuine live row.
     """
     learned = {}
-    for m in _RATIO_CLAUSE.finditer(text or ""):
-        ratio = float(m.group(1))
+    # "after" phrasing first, then the explicit "Nx on <models>" phrasing, which is the more
+    # specific one and so wins when both match the same models.
+    clauses = [(m.group(2), m.group(1)) for m in _RATIO_CLAUSE_AFTER.finditer(text or "")]
+    clauses += [(m.group(1), m.group(2)) for m in _RATIO_CLAUSE.finditer(text or "")]
+    for ratio_s, models in clauses:
+        ratio = float(ratio_s)
         if not 0 < ratio < 1:
             continue
-        for fam, ver in _RATIO_MODEL.findall(m.group(2)):
+        for fam, ver in _RATIO_MODEL.findall(models):
             learned[f"{fam.lower()}-{ver.rstrip('.')}"] = ratio
     CLAUDE_CACHE_RATIO_BY_FAMILY.update(learned)
     return learned
@@ -407,6 +417,8 @@ def parse_anthropic_pricing(text: str) -> dict:
                 if in_table and headers and len(parts) >= len(headers):
                     row = dict(zip(headers, parts))
                     model_raw = parts[0]
+                    if re.search(r"prompts?\s+over|over\s+[\d,]+\s+tokens", model_raw, re.I):
+                        continue  # long-context tier row: the standard tier is the one a normal turn bills at
                     inp_col = next((v for k, v in row.items() if "base input" in k or ("input" in k and "batch" not in k and "fast" not in k)), None)
                     out_col = next((v for k, v in row.items() if "output" in k and "batch" not in k and "fast" not in k), None)
                     cache_col = next((v for k, v in row.items() if "cache hit" in k or "cache read" in k), None)
@@ -437,9 +449,9 @@ def parse_anthropic_pricing(text: str) -> dict:
                                     logger.warning("Rejecting %s: %s", key, reason)
                                     continue
                                 val = (inp_val, out_val, cache_val)
-                                results[key] = val
+                                results.setdefault(key, val)  # first row wins, so a later tier cannot overwrite it
                                 if "." in key:
-                                    results[key.replace(".", "-")] = val
+                                    results.setdefault(key.replace(".", "-"), val)
 
         # 2. Try HTML tables if markdown did not produce results
         if not results:
@@ -834,6 +846,44 @@ def _extract_gemini_section_keys(heading_raw: str, pre_tab_body: str) -> list[st
     return keys
 
 
+_GEMINI_TIER_LABELS = ("standard", "batch", "flex", "priority")
+
+
+def _html_tables_to_markdoc(text: str) -> str:
+    """Rewrite Google's Markdown-with-HTML-tables page into the Markdoc shape the parser reads.
+
+    Google changed pricing.md.txt in December 2026: `## X {#id}` headings, tier names as bare lines
+    and <table> markup. Converting only the syntax keeps every fail-closed gate downstream.
+    """
+    text = re.sub(r'^(##[ \t]+.*?)[ \t]*\{#([^}\s]+)\}[ \t]*$', r'\1 {% id="\2" %}', text, flags=re.MULTILINE)
+
+    def cell(raw: str) -> str:
+        lines = [re.sub(r'[ \t]+', ' ', ln).strip() for ln in raw.splitlines()]
+        # A leading "*" or "---" inside a cell would read as a Markdoc cell or row break.
+        lines = [re.sub(r'^(?:\*[ \t]+|---+$)', '', ln) for ln in lines]
+        return "* " + ("\n  ".join(ln for ln in lines if ln) or "-")
+
+    def table(m: re.Match) -> str:
+        rows = []
+        for row in re.findall(r'<tr[^>]*>([\s\S]*?)</tr>', m.group("table"), re.IGNORECASE):
+            cells = re.findall(r'<t[dh](?:\s[^>]*)?>([\s\S]*?)</t[dh]>', row, re.IGNORECASE)
+            if cells:
+                rows.append("\n".join(cell(c) for c in cells))
+        block = "{% table %}\n" + "\n---\n".join(rows) + "\n{% /table %}"
+        label = m.group("label")
+        if label:
+            block = '{%% tabs %%}\n{%% tab title="%s" %%}\n%s\n{%% /tab %%}\n{%% /tabs %%}' % (label.capitalize(), block)
+        return block
+
+    return re.sub(
+        r'(?:^(?P<label>' + "|".join(_GEMINI_TIER_LABELS) + r')[ \t]*\n\s*)?(?P<table><table[^>]*>[\s\S]*?</table>)',
+        table, text, flags=re.IGNORECASE | re.MULTILINE)
+
+
+def _is_gemini_markdown_with_html_tables(text: str) -> bool:
+    return "<table" in text.lower() and bool(re.search(r'^##[ \t]+.*\{#[^}\s]+\}[ \t]*$', text, re.MULTILINE))
+
+
 def parse_gemini_markdown_pricing_with_schedules(
     text: str,
     as_of: str = None,
@@ -1017,6 +1067,9 @@ def parse_gemini_pricing_with_schedules(text: str, as_of: str = None) -> tuple[d
     """Dispatch Gemini Markdoc or HTML pricing pages and return (models_dict, schedules_dict)."""
     if not text:
         return {}, {}
+    text = text.replace("\r\n", "\n")
+    if "{% table %}" not in text and _is_gemini_markdown_with_html_tables(text):
+        text = _html_tables_to_markdoc(text)
     if "{% table %}" in text:
         return parse_gemini_markdown_pricing_with_schedules(text, as_of=as_of)
     if "<table" in text.lower():
@@ -1175,7 +1228,31 @@ def parse_openai_pricing(text: str) -> dict:
 
 # --- Cache Management & Temporal Integrity -----------------------------------
 
+_LOAD_MEMO: tuple | None = None
+
+
 def load_cache(cache_path: Path = None) -> tuple[dict, bool]:
+    """Cached pricing data, re-parsed only when the file changes.
+
+    price_for() calls this once per row; parsing the JSON each time cost more
+    than reading the logs.
+    """
+    global _LOAD_MEMO
+    path = cache_path or get_cache_path()
+    try:
+        stat = path.stat()
+    except OSError:
+        return _read_cache(path)
+    # The time slot expires the memo, so is_valid cannot outlive the TTL.
+    slot = int(time.time() // max(1.0, float(os.environ.get("NOUGEN_PRICING_MEMO_S") or 60)))
+    key = (str(path), stat.st_mtime_ns, stat.st_size, get_ttl_hours(), slot)
+    if _LOAD_MEMO is None or _LOAD_MEMO[0] != key:
+        _LOAD_MEMO = (key, _read_cache(path))
+    models, is_valid = _LOAD_MEMO[1]
+    return (dict(models), is_valid)
+
+
+def _read_cache(cache_path: Path = None) -> tuple[dict, bool]:
     """Load cached pricing data. Returns (models_dict, is_valid_bool)."""
     global _MEMORY_CACHE, _MEMORY_QUARANTINED, _MEMORY_SCHEDULES, _MEMORY_HISTORY, _MEMORY_FETCHED_AT
 
@@ -1262,6 +1339,22 @@ def load_cache(cache_path: Path = None) -> tuple[dict, bool]:
         return ({}, False)
 
 
+def _replace_with_retry(src: Path, dst: Path) -> None:
+    """os.replace with exponential backoff: Windows denies it while dst is open."""
+    try:
+        attempts = max(1, int(os.environ.get("NOUGEN_PRICING_REPLACE_ATTEMPTS", "6")))
+    except ValueError:
+        attempts = 6
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * 2 ** attempt)
+
+
 def save_cache(
     models: dict,
     source_urls: dict = None,
@@ -1328,27 +1421,23 @@ def save_cache(
             "history": existing_history,
         }
 
-        tmp_path = path.with_suffix(".tmp")
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-
-        # Atomic replace with fallback for Windows file locks
+        # Per-writer tmp name: concurrent processes (scheduled publisher, trackers)
+        # sharing one tmp file block each other's replace on Windows.
+        tmp_path = path.with_name(f"{path.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
-            os.replace(tmp_path, path)
-        except OSError:
-            import time
-            time.sleep(0.05)
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            _replace_with_retry(tmp_path, path)
+        except OSError as replace_err:
+            # Never write the live cache in place: a truncated write here is
+            # what produced the corrupt cache. Keep the last good file; the next
+            # save retries the atomic replace.
+            logger.warning("Pricing cache replace failed, keeping previous cache: %s", replace_err)
+        finally:
             try:
-                os.replace(tmp_path, path)
-            except OSError as replace_err:
-                # Never write the live cache in place: a truncated write here is
-                # what produced the corrupt cache. Keep the last good file and the
-                # tmp copy for inspection; the next save retries the atomic replace.
-                logger.warning("Pricing cache replace failed, keeping previous cache: %s", replace_err)
-                try:
-                    tmp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
         _MEMORY_CACHE = models
         _MEMORY_QUARANTINED = existing_quarantined
@@ -1364,6 +1453,30 @@ def save_cache(
         logger.warning("Failed to save pricing cache to %s: %s", path, e)
 
 
+#: (path, mtime_ns, size) -> history snapshots sorted oldest first, so a report that prices
+#: thousands of (model, day) pairs parses the multi-megabyte cache once per change, not per call.
+_HISTORY_MEMO: dict = {}
+
+
+def _load_history(path: Path) -> list:
+    """History snapshots as (fetched_at, models), oldest first."""
+    st = path.stat()
+    memo_key = (str(path), st.st_mtime_ns, st.st_size)
+    if memo_key in _HISTORY_MEMO:
+        return _HISTORY_MEMO[memo_key]
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    history = data.get("history") or []
+    if not history and data.get("fetched_at") and data.get("models"):
+        history = [{"fetched_at": data["fetched_at"], "models": data["models"]}]
+    snaps = sorted(
+        ((s["fetched_at"], s.get("models") or {}) for s in history if s.get("fetched_at")),
+        key=lambda x: x[0])
+    _HISTORY_MEMO.clear()
+    _HISTORY_MEMO[memo_key] = snaps
+    return snaps
+
+
 def resolve_historical_cache_price(
     key: str,
     when: str | datetime.date | datetime.datetime,
@@ -1371,14 +1484,17 @@ def resolve_historical_cache_price(
 ) -> tuple | None:
     """Find the latest valid cached price fetched at or before `when`.
 
+    A snapshot that lacks the model (a vendor page that failed to parse, a cache rewritten from a
+    partial fetch) says nothing about its price, so the search continues to older snapshots.
+
     Returns (inp, out, cache_read, CACHED) or None.
     A new live price fetched today will never match a past day, preserving
     temporal integrity.
     """
     if when is None:
         return None
-    day = when.strftime("%Y-%m-%d") if hasattr(when, "strftime") else str(when)[:10]
-    if len(day) != 10:
+    day = _validated_day(when)
+    if day is None:
         return None
 
     path = cache_path or get_cache_path()
@@ -1386,38 +1502,13 @@ def resolve_historical_cache_price(
         return None
 
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
-        history = data.get("history") or []
-        if not history and data.get("fetched_at") and data.get("models"):
-            history = [{
-                "fetched_at": data["fetched_at"],
-                "models": data["models"],
-            }]
-
-        eligible = []
-        for snap in history:
-            fa = snap.get("fetched_at")
-            if fa and fa[:10] <= day:
-                eligible.append((fa, snap.get("models", {})))
-
-        if not eligible:
-            return None
-
-        # Pick latest snapshot at or before `day`
-        eligible.sort(key=lambda x: x[0])
-        latest_models = eligible[-1][1]
-
-        if key in latest_models:
-            m = latest_models[key]
-            return (float(m[0]), float(m[1]), float(m[2]), CACHED)
-
         alt_key = key.replace("-", ".") if "-" in key else key.replace(".", "-")
-        if alt_key in latest_models:
-            m = latest_models[alt_key]
-            return (float(m[0]), float(m[1]), float(m[2]), CACHED)
-
+        for fetched_at, models in reversed(_load_history(path)):
+            if fetched_at[:10] > day:
+                continue
+            m = models.get(key) or models.get(alt_key)
+            if m:
+                return (float(m[0]), float(m[1]), float(m[2]), CACHED)
         return None
     except Exception as e:
         logger.warning("Error resolving historical cache price at %s: %s", path, e)
@@ -1507,6 +1598,14 @@ def fetch_all_vendors(
 ) -> dict:
     """Fetch all vendors in authority order, apply Delta Guard, and persist to cache."""
     existing_models, _ = load_cache(cache_path)
+    if not existing_models:
+        # An unreadable cache must not be rewritten from a partial fetch: on 2026-12-16 that dropped
+        # every Gemini row while Google's page was unparseable. Start from the last saved snapshot.
+        try:
+            snaps = _load_history(cache_path or get_cache_path())
+            existing_models = {k: tuple(float(x) for x in v[:3]) for k, v in snaps[-1][1].items()} if snaps else {}
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            logger.info("No earlier price snapshot to carry forward: %s", e)
     combined = dict(existing_models)
     quarantined = dict(_MEMORY_QUARANTINED)
     source_urls = {}
@@ -1571,8 +1670,121 @@ def _check_env_override(key: str) -> tuple | None:
     return None
 
 
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+# FAR-FUTURE RULE (2026-11-25, PR #50 follow-up): how far past today a dated
+# lookup may reach. An open-ended band covers real future dates — a published
+# transition such as 2027-01-01 must keep resolving — but a day more than this
+# many days past today cannot be a real usage day; it is a typo (2099) or
+# garbage. Past that horizon the schedule answers None and the caller falls
+# back to the flat table, instead of silently billing at the highest
+# published rate forever. 366 days keeps every currently published
+# transition resolving (latest: 2027-01-01) while rejecting typo years.
+_SCHEDULE_FUTURE_HORIZON_DAYS = 366
+
+
+def _validated_day(when) -> str | None:
+    """The one validated `when` boundary for dated pricing.
+
+    Accepts only a `date`/`datetime` or a strict `YYYY-MM-DD` string, and
+    returns the day as an ISO `YYYY-MM-DD` string, or None for everything
+    else. This is the fix for the PR #50 resolver hole: the old code did
+    `str(when)[:10]` and compared lexicographically, so any garbage string
+    ("not-a-date"), list, dict, set, or bytes object whose `str()` starts
+    past "2" sorted into the newest open-ended band and billed at the
+    highest rate. Nothing unvalidated reaches a band compare anymore.
+
+    Guarantee (PR #51 follow-up, Jensen HOLE-FOUND): no overridable
+    method or property on `when` is ever trusted. The branch itself is
+    decided from `type(when)` + `issubclass`, never `isinstance`:
+    `isinstance` consults the instance's `__class__` attribute, so an
+    object with a hostile `__getattribute__` can make `isinstance`
+    itself raise. For `date`/`datetime` inputs (including subclasses)
+    the components are read through the base-class descriptors and
+    copied into a fresh, exact base-type `date`/`datetime`; all further
+    work (`astimezone`, `date`, `isoformat`) runs on that plain copy. A
+    subclass overriding `isoformat`, `date`, `astimezone`, `utcoffset`,
+    `tzinfo`, `year`/`month`/`day`, `__str__`, or `__new__` therefore
+    cannot move the billing day. Objects that only claim to be a date (a
+    lying `__class__`, e.g. `Mock(spec=date)`) fail the base descriptors
+    and are rejected (None). String inputs are likewise returned as a
+    plain `str` built from the validated parse, never the caller's
+    object: a `str` subclass overriding the comparison operators could
+    otherwise steer the band compare. The attached `tzinfo` object is,
+    by definition, authoritative for the offset of an aware datetime; if
+    UTC conversion raises (hostile tzinfo, or overflow at the year
+    1/9999 edge) the result is None, never an exception.
+
+    - tz-aware datetimes are normalized to their UTC day first: a price
+      change effective at UTC midnight must bill the same instant the same
+      way regardless of the spelling's timezone (23:30 EST on 2026-11-30
+      is 2026-12-01 in UTC). Naive datetimes keep their own wall-clock day.
+    - strings must match `YYYY-MM-DD` exactly AND be a real calendar day
+      ("2026-13-40", "2027-02-30", "2026-12-01 ", "20261201", and
+      "2026-12-01T00:00:00" are all rejected, not sliced into a day).
+    - ints/floats (epochs), bools, lists, dicts, sets, bytes, and objects
+      with a hostile `__str__` are rejected: epochs are `_row_when`'s job
+      (it converts them to datetimes first); the resolver is day-granular.
+    """
+    if when is None:
+        return None
+    _wt = type(when)
+    if issubclass(_wt, datetime.datetime):
+        _dt = datetime.datetime
+        try:
+            plain = _dt(
+                _dt.year.__get__(when),
+                _dt.month.__get__(when),
+                _dt.day.__get__(when),
+                _dt.hour.__get__(when),
+                _dt.minute.__get__(when),
+                _dt.second.__get__(when),
+                _dt.microsecond.__get__(when),
+                tzinfo=_dt.tzinfo.__get__(when),
+                fold=_dt.fold.__get__(when),
+            )
+            if plain.tzinfo is not None:
+                plain = plain.astimezone(datetime.timezone.utc)
+            return plain.date().isoformat()
+        except Exception:
+            return None
+    if issubclass(_wt, datetime.date):
+        _d = datetime.date
+        try:
+            return _d(
+                _d.year.__get__(when),
+                _d.month.__get__(when),
+                _d.day.__get__(when),
+            ).isoformat()
+        except Exception:
+            return None
+    if issubclass(_wt, str):
+        if not _DAY_RE.match(when):
+            return None
+        try:
+            parsed = datetime.date.fromisoformat(when)
+        except ValueError:
+            return None
+        return parsed.isoformat()
+    return None
+
+
 def _lookup_price_schedule(price_schedule: dict, key: str, when) -> tuple | None:
-    """Lookup dated price schedule entries."""
+    """Lookup dated price schedule entries.
+
+    `when` is validated by `_validated_day` (see above): only a real
+    `date`/`datetime` or a strict `YYYY-MM-DD` string reaches the band
+    compare, tz-aware datetimes bill on their UTC day, and a day more
+    than 366 days past today is far-future, not a real usage day — it
+    returns None so the caller falls back to the flat table instead of
+    billing at the highest published rate.
+
+    A band may carry exact `starts_at`/`ends_at` instants (Ember 1.1:
+    free through 23:59 Pacific Dec 15, paid from 2026-12-16T08:00:00Z).
+    A datetime caller is split at that instant instead of UTC midnight,
+    so Dec 15 evening Pacific does not price paid eight hours early.
+    Day-granularity callers keep the date compare.
+    """
     if not price_schedule or when is None:
         return None
     entries = price_schedule.get(key)
@@ -1581,10 +1793,31 @@ def _lookup_price_schedule(price_schedule: dict, key: str, when) -> tuple | None
         entries = price_schedule.get(alt_key)
     if not entries:
         return None
-    day = when.strftime("%Y-%m-%d") if hasattr(when, "strftime") else str(when)[:10]
-    if len(day) != 10:
+    day = _validated_day(when)
+    if day is None:
         return None
-    for start, end, price in entries:
+    if day > (datetime.date.today() + datetime.timedelta(days=_SCHEDULE_FUTURE_HORIZON_DAYS)).isoformat():
+        return None
+    instant = None
+    if issubclass(type(when), datetime.datetime):
+        try:
+            tz = datetime.datetime.tzinfo.__get__(when, datetime.datetime)
+            aware = when if tz is not None else datetime.datetime.replace(when, tzinfo=datetime.timezone.utc)
+            instant = datetime.datetime.astimezone(aware, datetime.timezone.utc)
+        except Exception:
+            instant = None
+    for entry in entries:
+        start, end, price = entry[0], entry[1], entry[2]
+        starts_at = entry[3] if len(entry) > 3 else None
+        ends_at = entry[4] if len(entry) > 4 else None
+        if instant is not None and (starts_at or ends_at):
+            if starts_at and instant < datetime.datetime.fromisoformat(starts_at.replace("Z", "+00:00")):
+                continue
+            if ends_at and instant >= datetime.datetime.fromisoformat(ends_at.replace("Z", "+00:00")):
+                continue
+            if not starts_at and day < start:
+                continue
+            return price
         if start <= day and (end is None or day <= end):
             return price
     return None
@@ -1602,6 +1835,15 @@ def resolve_exact_price(
     if not key:
         return None
 
+    # Validate `when` ONCE, here, before any hop can see it: an invalid
+    # `when` (garbage string, far-future date, list/dict/bytes, ...) becomes
+    # None, i.e. undated, so the whole dated ladder — schedule lookup,
+    # historical cache, live-fetch gating — treats it exactly like a call
+    # with no date and falls back to the flat table. `_lookup_price_schedule`
+    # and `resolve_historical_cache_price` validate again for direct callers.
+    raw_when = when  # instant preserved for starts_at/ends_at bands
+    when = _validated_day(when)
+
     # Hop 1: Env override
     env_hit = _check_env_override(key)
     if env_hit is not None:
@@ -1614,25 +1856,25 @@ def resolve_exact_price(
         # price band must never answer for a date in a different band (e.g. today's
         # intro-price snapshot answering for a post-intro date).
         if price_schedule:
-            sched = _lookup_price_schedule(price_schedule, key, when)
+            sched = _lookup_price_schedule(price_schedule, key, raw_when)
             if sched is not None:
                 logger.info("[ladder hop 2] PRICE_SCHEDULE hit for %s at %s -> %s", key, when, sched)
                 return sched
         # Live/cached extracted schedules outrank flat snapshots when a date crosses a published band
         _, is_valid = load_cache(cache_path)
         if _MEMORY_SCHEDULES:
-            cached_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, when)
+            cached_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, raw_when)
             if cached_sched is not None:
                 logger.info("[ladder hop 2] Cached schedule hit for %s at %s -> %s", key, when, cached_sched)
                 return cached_sched
-        day_str = when.strftime("%Y-%m-%d") if hasattr(when, "strftime") else str(when)[:10]
+        day_str = when  # already a validated YYYY-MM-DD string (see above)
         today_str = datetime.date.today().isoformat()
-        if not is_valid and len(day_str) == 10 and day_str >= today_str:
+        if not is_valid and day_str >= today_str:
             unattempted = [v for v, _ in VENDOR_SOURCES if v not in _ATTEMPTED_VENDORS]
             if unattempted:
                 fetched = fetch_all_vendors(cache_path=cache_path, baseline_pricing=fallback_pricing)
                 if _MEMORY_SCHEDULES:
-                    live_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, when)
+                    live_sched = _lookup_price_schedule(_MEMORY_SCHEDULES, key, raw_when)
                     if live_sched is not None:
                         inp, out, cache_read = live_sched[:3]
                         return (inp, out, cache_read, LIVE)
@@ -1783,7 +2025,7 @@ def resolve_price(
         # 2, checked before this ever runs) says otherwise, so this is a safe
         # last resort, not a guess at a new number.
         suffixes = variant_suffixes or (
-            "high", "xhigh", "max", "ultra", "medium", "low", "minimal", "thinking", "latest", "preview", "customtools"
+            "high", "xhigh", "max", "ultra", "medium", "low", "minimal", "thinking", "latest", "preview", "customtools", "tiered"
         )
         parts = key.split("-")
         while len(parts) > 1 and (parts[-1].lower() in suffixes or parts[-1].isdigit()):
@@ -1815,7 +2057,8 @@ def resolve_price(
 
 def reset_process_state():
     """Reset process-level state (for unit testing)."""
-    global _ATTEMPTED_VENDORS, _MEMORY_CACHE, _MEMORY_QUARANTINED, _MEMORY_SCHEDULES, _LAST_EXTRACTED_SCHEDULES, _MEMORY_HISTORY, _MEMORY_FETCHED_AT
+    global _ATTEMPTED_VENDORS, _MEMORY_CACHE, _MEMORY_QUARANTINED, _MEMORY_SCHEDULES, _LAST_EXTRACTED_SCHEDULES, _MEMORY_HISTORY, _MEMORY_FETCHED_AT, _LOAD_MEMO
+    _LOAD_MEMO = None
     _ATTEMPTED_VENDORS.clear()
     _MEMORY_CACHE.clear()
     _MEMORY_QUARANTINED.clear()

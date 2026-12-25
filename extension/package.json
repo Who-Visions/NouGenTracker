@@ -1,0 +1,16 @@
+{
+  "name": "nougen-trckr-extension",
+  "private": true,
+  "version": "0.1.0",
+  "description": "NouGen Trckr Chrome extension: AI spend per turn, session, minute, hour, day, week, month and year.",
+  "scripts": {
+    "test": "node --test --disable-warning=ExperimentalWarning test/*.test.mjs",
+    "pack": "node tools/pack.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}

@@ -1,18 +1,18 @@
 {
-  "counter": "cfae0dd41682",
+  "counter": "8a5e8d97c153",
   "date": "2026-08-27",
   "estimated": {
     "cache_creation": 0,
-    "cache_read": 337353131,
-    "input_tokens": 1408911,
-    "output_tokens": 346662,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
     "reasoning": 0
   },
   "exact": {
     "cache_creation": 5914346,
-    "cache_read": 219046247,
-    "input_tokens": 912079,
-    "output_tokens": 627740,
+    "cache_read": 490627061,
+    "input_tokens": 12748462,
+    "output_tokens": 1078736,
     "reasoning": 17288
   },
   "generated_at": "2026-08-28T18:36:22-04:00",
@@ -34,11 +34,11 @@
       "output_tokens": 409586,
       "reasoning": 0
     },
-    "claude-opus-4-6-thinking (estimated)": {
+    "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 17416803,
-      "input_tokens": 18324,
-      "output_tokens": 5956,
+      "cache_read": 5600721,
+      "input_tokens": 321514,
+      "output_tokens": 12488,
       "reasoning": 0
     },
     "claude-opus-4-8": {
@@ -62,11 +62,18 @@
       "output_tokens": 114168,
       "reasoning": 0
     },
-    "gemini-3-flash-preview (estimated)": {
+    "gemini-3.7-flash": {
       "cache_creation": 0,
-      "cache_read": 319936328,
-      "input_tokens": 1390587,
-      "output_tokens": 340706,
+      "cache_read": 152227945,
+      "input_tokens": 7257264,
+      "output_tokens": 291376,
+      "reasoning": 0
+    },
+    "gemini-flash-safety-le2": {
+      "cache_creation": 0,
+      "cache_read": 113752148,
+      "input_tokens": 4257605,
+      "output_tokens": 147132,
       "reasoning": 0
     },
     "gpt-5.6-luna": {
@@ -179,11 +186,11 @@
     "0415618c2687875a"
   ],
   "sources": {
-    "Antigravity (Fallback)": {
+    "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 337353131,
-      "input_tokens": 1408911,
-      "output_tokens": 346662,
+      "cache_read": 271580814,
+      "input_tokens": 11836383,
+      "output_tokens": 450996,
       "reasoning": 0
     },
     "Claude Code": {
@@ -203,9 +210,9 @@
   },
   "totals": {
     "cache_creation": 5914346,
-    "cache_read": 556399378,
-    "input_tokens": 2320990,
-    "output_tokens": 974402,
+    "cache_read": 490627061,
+    "input_tokens": 12748462,
+    "output_tokens": 1078736,
     "reasoning": 17288
   }
 }

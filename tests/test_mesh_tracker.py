@@ -92,7 +92,8 @@ RUNTIME = [
     "fleet/fleet_usage_log.py", "fleet/fleet_usage_proxy.py", "fleet/fleet_proxy_launcher.pyw",
     "fleet/agy_usage.py", "fleet/ollama_upstream.cmd", "fleet/start_fleet_lane.vbs",
     "scheduler/tracker_daily_publish.ps1", "scheduler/register_tracker_daily.ps1", "scheduler/export_window.py",
-    "analysis/export_window.py", ".githooks/pre-commit", ".githooks/prepare-commit-msg",
+    "analysis/export_window.py", "history_prices.py", "muse_cache_estimate.py", "trckr_cache_schema_v2.py",
+    "scheduler/install_nightly_sweep_windows.ps1", ".githooks/pre-commit", ".githooks/prepare-commit-msg",
     "README.md", "README.nougen.json",
 ]
 
@@ -105,11 +106,16 @@ def test_runtime_names_no_owner_paths_or_hosts():
 
 
 def test_every_script_is_swept():
-    skip_dirs = {"dailies", "vault", "tests", ".git", "__pycache__", ".handoffs"}
+    # workers/ (the Trckr service and its hooks) and muse-connector/ are separately
+    # deployed products pinned to their own hosts; analysis/ holds one-off backfills
+    # run by hand (analysis/export_window.py stays swept, it is in RUNTIME).
+    skip_dirs = {"dailies", "vault", "tests", ".git", "__pycache__", ".handoffs", "workers", "muse-connector"}
     skip_files = {"regen_whoart_dailies.py"}
+    one_offs = {p for p in ROOT.glob("analysis/*.py") if p.name != "export_window.py"}
     code = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*")
             if p.is_file() and p.suffix in (".py", ".pyw", ".ps1", ".cmd", ".vbs")
-            and not skip_dirs & set(p.relative_to(ROOT).parts) and p.name not in skip_files}
+            and not skip_dirs & set(p.relative_to(ROOT).parts) and p.name not in skip_files
+            and p not in one_offs}
     assert sorted(code - set(RUNTIME)) == []
 
 
