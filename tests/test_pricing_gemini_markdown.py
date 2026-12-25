@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 from pathlib import Path
 import pytest
 
@@ -403,3 +404,65 @@ def test_fetch_vendor_pricing_handles_both_markdoc_and_html(monkeypatch):
         else (4.0, 20.0, 0.2)
     )
     assert parsed_esc["gemini-4-carbon"] == expected_carbon_today
+
+
+HTML_TABLE_PAGE = Path(__file__).parent / "fixtures" / "gemini_pricing_2026-12-24.md"
+
+
+def test_markdown_page_with_html_tables_parses():
+    """Google's December 2026 layout: `{#id}` headings, bare tier labels, <table> markup."""
+    text = HTML_TABLE_PAGE.read_text(encoding="utf-8")
+    now = pricing_live.parse_gemini_pricing(text, as_of="2026-12-24")
+    assert now["gemini-4-neon"] == (3.0, 15.0, 0.15)
+    assert now["gemini-helium"] == (1.5, 7.5, 0.075)
+    assert now["gemini-3.8-flash"] == (0.75, 3.75, 0.075)
+    assert now["gemini-3.1-pro-preview"] == (2.0, 12.0, 0.2)  # base tier, not > 200k
+    later = pricing_live.parse_gemini_pricing(text, as_of="2027-01-01")
+    assert later["gemini-3.8-flash"] == (1.5, 7.5, 0.15)
+
+
+def test_html_table_page_without_standard_tier_fails_closed():
+    text = HTML_TABLE_PAGE.read_text(encoding="utf-8")
+    only_other_tiers = re.sub(r"(?m)^Standard\s*\n\s*<table>[\s\S]*?</table>", "", text)
+    assert "Batch" in only_other_tiers
+    assert pricing_live.parse_gemini_pricing(only_other_tiers, as_of="2026-12-24") == {}
+
+
+def _history_cache(path, snapshots):
+    path.write_text(json.dumps({"fetched_at": snapshots[-1][0], "models": snapshots[-1][1],
+                                "history": [{"fetched_at": f, "models": m} for f, m in snapshots]}), encoding="utf-8")
+
+
+def test_history_skips_snapshots_missing_the_model(tmp_path):
+    cache = tmp_path / "prices.json"
+    _history_cache(cache, [
+        ("2026-12-01T00:00:00+00:00", {"gemini-4-neon": [2.0, 10.0, 0.1]}),
+        ("2026-12-10T00:00:00+00:00", {"gemini-4-neon": [3.0, 15.0, 0.15]}),
+        ("2026-12-16T00:00:00+00:00", {"claude-x": [1.0, 5.0, 0.1]}),
+    ])
+    look = lambda day: pricing_live.resolve_historical_cache_price("gemini-4-neon", day, cache_path=cache)
+    assert look("2026-12-20")[:3] == (3.0, 15.0, 0.15)
+    assert look("2026-12-05")[:3] == (2.0, 10.0, 0.1)
+    assert look("2026-11-30") is None  # a later price never reaches back
+
+
+def test_partial_fetch_after_unreadable_cache_keeps_other_vendors(monkeypatch, tmp_path):
+    cache = tmp_path / "prices.json"
+    _history_cache(cache, [("2026-12-15T00:00:00+00:00", {"gemini-4-neon": [3.0, 15.0, 0.15]})])
+    monkeypatch.setattr(pricing_live, "load_cache", lambda *_a, **_k: ({}, False))
+    monkeypatch.setattr(pricing_live, "fetch_vendor_pricing", lambda vendor, timeout_s=None: (
+        ({"claude-x": (1.0, 5.0, 0.1)}, "u") if vendor == "anthropic" else ({}, "")))
+    pricing_live.fetch_all_vendors(cache_path=cache)
+    saved = json.loads(cache.read_text(encoding="utf-8"))["models"]
+    assert saved["gemini-4-neon"] == [3.0, 15.0, 0.15]
+    assert saved["claude-x"] == [1.0, 5.0, 0.1]
+
+
+def test_gemini_4_priced_without_any_cache(monkeypatch, tmp_path):
+    monkeypatch.setenv("NOUGEN_PRICING_CACHE_PATH", str(tmp_path / "none.json"))
+    for model, want in {
+        "gemini-4-neon": (3.0, 15.0, 0.15), "gemini-4-helium": (1.5, 7.5, 0.075),
+        "gemini-4-hydrogen-tiered-high": (1.5, 7.5, 0.075),
+    }.items():
+        assert token_tracker.price_for(model, "2026-12-20")[:3] == want
+    assert token_tracker.price_for("gemini-4-neon-d", "2026-12-20")[3] == "default-unpriced"

@@ -846,6 +846,44 @@ def _extract_gemini_section_keys(heading_raw: str, pre_tab_body: str) -> list[st
     return keys
 
 
+_GEMINI_TIER_LABELS = ("standard", "batch", "flex", "priority")
+
+
+def _html_tables_to_markdoc(text: str) -> str:
+    """Rewrite Google's Markdown-with-HTML-tables page into the Markdoc shape the parser reads.
+
+    Google changed pricing.md.txt in December 2026: `## X {#id}` headings, tier names as bare lines
+    and <table> markup. Converting only the syntax keeps every fail-closed gate downstream.
+    """
+    text = re.sub(r'^(##[ \t]+.*?)[ \t]*\{#([^}\s]+)\}[ \t]*$', r'\1 {% id="\2" %}', text, flags=re.MULTILINE)
+
+    def cell(raw: str) -> str:
+        lines = [re.sub(r'[ \t]+', ' ', ln).strip() for ln in raw.splitlines()]
+        # A leading "*" or "---" inside a cell would read as a Markdoc cell or row break.
+        lines = [re.sub(r'^(?:\*[ \t]+|---+$)', '', ln) for ln in lines]
+        return "* " + ("\n  ".join(ln for ln in lines if ln) or "-")
+
+    def table(m: re.Match) -> str:
+        rows = []
+        for row in re.findall(r'<tr[^>]*>([\s\S]*?)</tr>', m.group("table"), re.IGNORECASE):
+            cells = re.findall(r'<t[dh](?:\s[^>]*)?>([\s\S]*?)</t[dh]>', row, re.IGNORECASE)
+            if cells:
+                rows.append("\n".join(cell(c) for c in cells))
+        block = "{% table %}\n" + "\n---\n".join(rows) + "\n{% /table %}"
+        label = m.group("label")
+        if label:
+            block = '{%% tabs %%}\n{%% tab title="%s" %%}\n%s\n{%% /tab %%}\n{%% /tabs %%}' % (label.capitalize(), block)
+        return block
+
+    return re.sub(
+        r'(?:^(?P<label>' + "|".join(_GEMINI_TIER_LABELS) + r')[ \t]*\n\s*)?(?P<table><table[^>]*>[\s\S]*?</table>)',
+        table, text, flags=re.IGNORECASE | re.MULTILINE)
+
+
+def _is_gemini_markdown_with_html_tables(text: str) -> bool:
+    return "<table" in text.lower() and bool(re.search(r'^##[ \t]+.*\{#[^}\s]+\}[ \t]*$', text, re.MULTILINE))
+
+
 def parse_gemini_markdown_pricing_with_schedules(
     text: str,
     as_of: str = None,
@@ -1029,6 +1067,9 @@ def parse_gemini_pricing_with_schedules(text: str, as_of: str = None) -> tuple[d
     """Dispatch Gemini Markdoc or HTML pricing pages and return (models_dict, schedules_dict)."""
     if not text:
         return {}, {}
+    text = text.replace("\r\n", "\n")
+    if "{% table %}" not in text and _is_gemini_markdown_with_html_tables(text):
+        text = _html_tables_to_markdoc(text)
     if "{% table %}" in text:
         return parse_gemini_markdown_pricing_with_schedules(text, as_of=as_of)
     if "<table" in text.lower():
@@ -1412,12 +1453,39 @@ def save_cache(
         logger.warning("Failed to save pricing cache to %s: %s", path, e)
 
 
+#: (path, mtime_ns, size) -> history snapshots sorted oldest first, so a report that prices
+#: thousands of (model, day) pairs parses the multi-megabyte cache once per change, not per call.
+_HISTORY_MEMO: dict = {}
+
+
+def _load_history(path: Path) -> list:
+    """History snapshots as (fetched_at, models), oldest first."""
+    st = path.stat()
+    memo_key = (str(path), st.st_mtime_ns, st.st_size)
+    if memo_key in _HISTORY_MEMO:
+        return _HISTORY_MEMO[memo_key]
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    history = data.get("history") or []
+    if not history and data.get("fetched_at") and data.get("models"):
+        history = [{"fetched_at": data["fetched_at"], "models": data["models"]}]
+    snaps = sorted(
+        ((s["fetched_at"], s.get("models") or {}) for s in history if s.get("fetched_at")),
+        key=lambda x: x[0])
+    _HISTORY_MEMO.clear()
+    _HISTORY_MEMO[memo_key] = snaps
+    return snaps
+
+
 def resolve_historical_cache_price(
     key: str,
     when: str | datetime.date | datetime.datetime,
     cache_path: Path = None,
 ) -> tuple | None:
     """Find the latest valid cached price fetched at or before `when`.
+
+    A snapshot that lacks the model (a vendor page that failed to parse, a cache rewritten from a
+    partial fetch) says nothing about its price, so the search continues to older snapshots.
 
     Returns (inp, out, cache_read, CACHED) or None.
     A new live price fetched today will never match a past day, preserving
@@ -1434,38 +1502,13 @@ def resolve_historical_cache_price(
         return None
 
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
-        history = data.get("history") or []
-        if not history and data.get("fetched_at") and data.get("models"):
-            history = [{
-                "fetched_at": data["fetched_at"],
-                "models": data["models"],
-            }]
-
-        eligible = []
-        for snap in history:
-            fa = snap.get("fetched_at")
-            if fa and fa[:10] <= day:
-                eligible.append((fa, snap.get("models", {})))
-
-        if not eligible:
-            return None
-
-        # Pick latest snapshot at or before `day`
-        eligible.sort(key=lambda x: x[0])
-        latest_models = eligible[-1][1]
-
-        if key in latest_models:
-            m = latest_models[key]
-            return (float(m[0]), float(m[1]), float(m[2]), CACHED)
-
         alt_key = key.replace("-", ".") if "-" in key else key.replace(".", "-")
-        if alt_key in latest_models:
-            m = latest_models[alt_key]
-            return (float(m[0]), float(m[1]), float(m[2]), CACHED)
-
+        for fetched_at, models in reversed(_load_history(path)):
+            if fetched_at[:10] > day:
+                continue
+            m = models.get(key) or models.get(alt_key)
+            if m:
+                return (float(m[0]), float(m[1]), float(m[2]), CACHED)
         return None
     except Exception as e:
         logger.warning("Error resolving historical cache price at %s: %s", path, e)
@@ -1555,6 +1598,14 @@ def fetch_all_vendors(
 ) -> dict:
     """Fetch all vendors in authority order, apply Delta Guard, and persist to cache."""
     existing_models, _ = load_cache(cache_path)
+    if not existing_models:
+        # An unreadable cache must not be rewritten from a partial fetch: on 2026-12-16 that dropped
+        # every Gemini row while Google's page was unparseable. Start from the last saved snapshot.
+        try:
+            snaps = _load_history(cache_path or get_cache_path())
+            existing_models = {k: tuple(float(x) for x in v[:3]) for k, v in snaps[-1][1].items()} if snaps else {}
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            logger.info("No earlier price snapshot to carry forward: %s", e)
     combined = dict(existing_models)
     quarantined = dict(_MEMORY_QUARANTINED)
     source_urls = {}
@@ -1948,7 +1999,7 @@ def resolve_price(
         # 2, checked before this ever runs) says otherwise, so this is a safe
         # last resort, not a guess at a new number.
         suffixes = variant_suffixes or (
-            "high", "xhigh", "max", "ultra", "medium", "low", "minimal", "thinking", "latest", "preview", "customtools"
+            "high", "xhigh", "max", "ultra", "medium", "low", "minimal", "thinking", "latest", "preview", "customtools", "tiered"
         )
         parts = key.split("-")
         while len(parts) > 1 and (parts[-1].lower() in suffixes or parts[-1].isdigit()):
