@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  addRecords, emptySums, finalize, fleetHistory, windowRange, easternDay, easternMidnightIso, priceFor, slim, daysBetween,
+  listDailies, addRecords, emptySums, finalize, fleetHistory, windowRange, easternDay, easternMidnightIso, priceFor, slim, daysBetween,
 } from '../src/history.js';
 import { createMcp } from '../src/mcp.js';
 import { makeApp } from '../src/worker.js';
@@ -189,4 +189,25 @@ test('the bundled price table covers every model in the committed dailies', asyn
   const missing = [...models].filter((m) => !HISTORY_PRICES.dated[m]);
   assert.deepEqual(missing, [], 'run python history_prices.py after new models land');
   assert.ok(existsSync(new URL('../../../history_prices.py', import.meta.url)));
+});
+
+test('a refused listing serves the last good copy, and a token is sent when set', async () => {
+  const store = new Map();
+  const cache = {
+    match: async (r) => (r.url.includes('/dailies-tree/') ? undefined : store.get(r.url)?.clone()),
+    put: async (r, res) => { store.set(r.url, res.clone()); },
+  };
+  const seen = [];
+  let status = 200;
+  const fetchImpl = async (_url, init) => {
+    seen.push(init.headers.authorization);
+    return new Response(JSON.stringify({ sha: 'a', tree: [{ type: 'blob', path: 'dailies/m/2026-12-01.json', sha: 'b' }] }), { status });
+  };
+  await assert.rejects(listDailies({ fetchImpl: async () => new Response('', { status: 403 }), cache }), /403/);
+  await listDailies({ fetchImpl, cache, token: 't' });
+  status = 403;
+  const after = await listDailies({ fetchImpl, cache });
+  assert.equal(after.stale, true);
+  assert.equal(after.files.length, 1);
+  assert.deepEqual(seen, ['Bearer t', undefined]);
 });
