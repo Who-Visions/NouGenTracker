@@ -106,7 +106,7 @@ if (-not (git status --porcelain -- "dailies/$Machine")) { Say "no change ($Yday
 
 git add -- "dailies/$Machine" 2>$null
 git commit -q -m "dailies($Machine): scheduled export $Yday..$Today" -m "Machine: $Machine`nAgent: tracker-daily-publish" 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) { Say 'FAIL: commit failed (set git user.name and user.email on this box)'; exit 1 }
+if ($LASTEXITCODE -ne 0) { Say 'FAIL: commit failed (set git user.name and user.email on this box)'; Quit 1 }
 
 foreach ($attempt in 1, 2) {
   git push -q origin HEAD:main 2>$null
