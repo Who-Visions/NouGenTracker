@@ -293,3 +293,21 @@ def test_dotted_spellings_of_the_new_claude_models_resolve(spelling, target):
     got, want = catalog.lookup_model(spelling), catalog.lookup_model(target)
     got.pop("requested_model"), want.pop("requested_model")
     assert got == want
+
+
+def test_ember_1_1_free_window_ends_at_the_pacific_instant_not_utc_midnight():
+    import datetime as dt
+    utc = dt.timezone.utc
+    # Free through 23:59 Pacific Dec 15, 2026; paid from 2026-12-16T08:00:00Z.
+    # Dec 15 20:00 ET is already Dec 16 in UTC but still inside the free window.
+    evening_et = dt.datetime(2026, 12, 16, 1, 0, tzinfo=utc)
+    assert catalog.lookup_model("muse-ember-1.1", evening_et)["rates"]["text"]["input"] == 0.0
+    assert tracker.price_for("muse-ember-1.1", evening_et)[:3] == (0.0, 0.0, 0.0)
+    # One minute before the instant: still free. At the instant: paid.
+    assert catalog.lookup_model("muse-ember-1.1", dt.datetime(2026, 12, 16, 7, 59, tzinfo=utc))["rates"]["text"]["input"] == 0.0
+    paid = dt.datetime(2026, 12, 16, 8, 0, tzinfo=utc)
+    assert catalog.lookup_model("muse-ember-1.1", paid)["rates"]["text"] == {"cache_read": 0.002, "input": 0.07, "output": 0.35}
+    assert tracker.price_for("muse-ember-1.1", paid)[:3] == (0.07, 0.35, 0.002)
+    # Day-granularity callers keep the date boundary.
+    assert catalog.lookup_model("muse-ember-1.1", "2026-12-15")["rates"]["text"]["input"] == 0.0
+    assert catalog.lookup_model("muse-ember-1.1", "2026-12-16")["rates"]["text"]["input"] == 0.07

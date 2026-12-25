@@ -22,6 +22,23 @@ def load_catalog():
     return catalog
 
 
+def _instant(when):
+    """Aware UTC instant for a datetime `when`, else None (day granularity).
+
+    A naive datetime is read as UTC, matching the schedule resolver's
+    UTC-day billing. Date and string callers carry no instant, so a
+    scheduled step's `starts_at` cannot split their day.
+    """
+    if isinstance(when, datetime.datetime):
+        aware = when if when.tzinfo is not None else when.replace(tzinfo=datetime.timezone.utc)
+        return aware.astimezone(datetime.timezone.utc)
+    return None
+
+
+def _parse_instant(text):
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(datetime.timezone.utc)
+
+
 def lookup_model(model, when=None, *, _catalog=None):
     """Return the exact model/alias record, with scheduled rates for a date."""
     catalog = _catalog if _catalog is not None else load_catalog()
@@ -46,8 +63,19 @@ def lookup_model(model, when=None, *, _catalog=None):
         day = datetime.date.fromisoformat(when).isoformat()
     else:
         raise ValueError("pricing date must be a date or YYYY-MM-DD")
+    instant = _instant(when)
     for step in sorted(record.get("scheduled_rates", []), key=lambda s: s["starts_on"]):
-        if day >= step["starts_on"]:
+        # A step may carry `starts_at`, the exact instant its rates take
+        # effect (Ember 1.1: free through 23:59 Pacific Dec 15, paid from
+        # 2026-12-16T08:00:00Z). A datetime caller is compared against
+        # that instant, so Dec 15 evening Pacific — already Dec 16 in
+        # UTC — still prices free. Day-granularity callers keep the
+        # date compare.
+        if step.get("starts_at") and instant is not None:
+            in_force = instant >= _parse_instant(step["starts_at"])
+        else:
+            in_force = day >= step["starts_on"]
+        if in_force:
             record["rates"] = copy.deepcopy(step["rates"])
             if "metered" in step:
                 record["metered"] = copy.deepcopy(step["metered"])
@@ -96,11 +124,21 @@ def text_price_schedules():
             starts.append(record["billing_starts_on"])
         bands = []
         starts = sorted(set(starts))
+        # Exact transition instants, when a step publishes one: the band
+        # starting that day carries `starts_at`, the band before it
+        # carries the same instant as `ends_at`, so a datetime caller
+        # is split at the instant, not at UTC midnight.
+        step_instants = {step["starts_on"]: step["starts_at"] for step in steps if step.get("starts_at")}
         for index, start in enumerate(starts):
             end = (datetime.date.fromisoformat(starts[index + 1]) - datetime.timedelta(days=1)).isoformat() if index + 1 < len(starts) else None
             price = _text_projection(lookup_model(key, start, _catalog=catalog))
             if price is not None:
-                bands.append((start, end, price))
+                starts_at = step_instants.get(start)
+                ends_at = step_instants.get(starts[index + 1]) if index + 1 < len(starts) else None
+                if starts_at or ends_at:
+                    bands.append((start, end, price, starts_at, ends_at))
+                else:
+                    bands.append((start, end, price))
         if bands:
             schedules[key] = bands
     return schedules
