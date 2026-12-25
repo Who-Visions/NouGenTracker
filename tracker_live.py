@@ -64,28 +64,48 @@ def _expected_names(values: Iterable[str]) -> List[str]:
     return sorted(names)
 
 
-def mesh_machines() -> List[str]:
+def _published_name(node: str, cfg: Any, published: Sequence[str]) -> str:
+    """The dailies/ folder a peer with no ``machine`` already publishes under.
+
+    A node name is not always a machine name (node ``studio`` may publish as
+    ``studio-pc``), so match its host_patterns against the published folders the
+    way mesh.node() matches a hostname. No single match: the node name.
+    """
+    patterns = (cfg.get("host_patterns") if isinstance(cfg, dict) else None) or []
+    patterns = [str(p).strip().lower() for p in patterns if str(p).strip()]
+    for exact in [node, *patterns]:
+        if exact in published:
+            return exact
+    found = [name for name in published if any(p in name for p in patterns)]
+    return found[0] if len(found) == 1 else node
+
+
+def mesh_machines(root: Optional[Path] = None) -> List[str]:
     """This box plus every peer node the NouGen mesh knows.
 
     A peer publishes under ``nodes.<name>.machine`` in mesh.json when its
-    machine name differs from its node name, else under the node name. The
+    machine name differs from its node name, else under the ``dailies/`` folder
+    its host_patterns match (see _published_name), else the node name. The
     node this box itself is (mesh.node()) is this machine, not a peer. A
     fresh clone knows no peers, so it expects only itself.
     """
     here = mesh.node()
-    names = {local_machine()}
+    own = local_machine()
+    names = {own}
+    dailies = (root or default_checkout()) / "dailies"
+    published = sorted(p.name for p in dailies.iterdir() if p.is_dir() and p.name != own) if dailies.is_dir() else []
     for name, cfg in mesh.nodes().items():
         if name == here:
             continue
         machine = cfg.get("machine") if isinstance(cfg, dict) else None
-        names.add(str(machine or "").strip() or name)
+        names.add(str(machine or "").strip() or _published_name(name, cfg, published))
     return _expected_names(names)
 
 
-def expected_machines() -> List[str]:
+def expected_machines(root: Optional[Path] = None) -> List[str]:
     """NOUGENTRACKER_EXPECTED_MACHINES when set, else the mesh (see mesh_machines)."""
     raw = os.environ.get("NOUGENTRACKER_EXPECTED_MACHINES", "")
-    values = raw.split(",") if raw.strip() else mesh_machines()
+    values = raw.split(",") if raw.strip() else mesh_machines(root)
     return _expected_names(values)
 
 
@@ -184,7 +204,7 @@ def inspect_tracker(root: Path, machines: Optional[Iterable[str]] = None,
     if stale_after_days < 0:
         raise ValueError("stale_after_days must be non-negative")
     root = Path(root).resolve()
-    names = _expected_names(machines if machines is not None else expected_machines())
+    names = _expected_names(machines if machines is not None else expected_machines(root))
     expected_offline_set = set(_expected_names(
         offline_machines if offline_machines is not None else expected_offline_machines()
     ))
