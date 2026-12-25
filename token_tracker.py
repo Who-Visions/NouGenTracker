@@ -444,6 +444,12 @@ MODEL_PRICING.update(pricing_catalog.text_prices())
 MODEL_PRICING["gpt-5.6-sol-ultra"] = (*MODEL_PRICING["gpt-5.6-sol"][:3], EST)
 MODEL_PRICING.setdefault("gemini-4-carbon", (2.00, 10.00, 0.100, DOC))
 MODEL_PRICING.setdefault("gemini-4-argon", (2.00, 10.00, 0.100, DOC))
+# Read from ai.google.dev/gemini-api/docs/pricing on 2026-12-24 (Standard tier). Google's docs
+# redirect the id gemini-4-helium to gemini-helium.
+MODEL_PRICING.setdefault("gemini-4-neon", (3.00, 15.00, 0.150, DOC))
+MODEL_PRICING.setdefault("gemini-4-hydrogen", (1.50, 7.50, 0.075, DOC))
+MODEL_PRICING.setdefault("gemini-helium", (1.50, 7.50, 0.075, DOC))
+MODEL_PRICING.setdefault("gemini-4-helium", MODEL_PRICING["gemini-helium"])
 # Unknown model: conservative estimate so the bill never silently reads $0.
 DEFAULT_PRICING = (1.00, 4.00, 0.100, EST)
 
@@ -532,7 +538,7 @@ def price_for(model_name, when=None):
 _VARIANT_SUFFIXES = tuple(
     s.strip().lower() for s in os.environ.get(
         "MODEL_VARIANT_SUFFIXES",
-        "high,xhigh,max,ultra,medium,low,minimal,thinking,latest,preview,customtools").split(",")
+        "high,xhigh,max,ultra,medium,low,minimal,thinking,latest,preview,customtools,tiered").split(",")
     if s.strip())
 
 
@@ -763,12 +769,29 @@ def cols(d):
             d["cache_creation_input_tokens"], d["cache_read_input_tokens"], d["reasoning_tokens"])
 
 # --- Parse Claude Code Logs ---
+def files_in_window(paths):
+    """Drop logs last written before the window: they cannot hold rows inside it.
+
+    A day of slack covers clock skew; an unreadable stat keeps the file.
+    """
+    floor = (CUTOFF - timedelta(days=1)).timestamp()
+    kept = []
+    for path in paths:
+        try:
+            if os.path.getmtime(path) < floor:
+                continue
+        except OSError:
+            pass
+        kept.append(path)
+    return kept
+
+
 def parse_claude():
     # Sorted, because this parser dedupes by requestId across every file and
     # the FIRST copy of a duplicated id is the one counted — and therefore the
     # one whose timestamp decides which day it lands on. glob returns
     # filesystem order, which differs between machines.
-    files = sorted(glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True))
+    files = sorted(files_in_window(glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True)))
     by_day = defaultdict(lambda: defaultdict(int))
     by_model = defaultdict(lambda: defaultdict(int))
     totals = defaultdict(int)
@@ -1334,6 +1357,48 @@ def parse_antigravity():
     return by_day, by_model, totals, total_transcripts_scanned, records, len(active_cascade_ids), rpc_scanned_invocations, fallback_invocations_estimated
 
 # --- Parse Codex Logs ---
+_CODEX_FIELDS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens",
+                 "output_tokens", "reasoning_output_tokens", "total_tokens")
+
+
+def _codex_counts(usage):
+    return {f: max(0, int(usage.get(f) or 0)) for f in _CODEX_FIELDS}
+
+
+def codex_rollout_usage(info, state):
+    """Return (usage increment, next state) for one Codex token_count snapshot.
+
+    state is opaque: None before the first snapshot of a rollout, then
+    {"base": cumulative totals, "pending": calls counted since base}.
+
+    - Cumulative totals are the source of truth; the increment is the
+      counter delta, so a repeated snapshot adds nothing.
+    - A snapshot without totals counts its last_token_usage and records it
+      as pending, so the next cumulative delta does not count it again.
+    - A counter that goes backwards starts a new epoch: count only the
+      reported last call.
+    - The first snapshot counts last_token_usage, never the carried total,
+      so a resumed rollout does not re-bill earlier turns.
+    """
+    last = info.get("last_token_usage") or {}
+    total = info.get("total_token_usage") or {}
+    if not total:
+        if state is None or not last:
+            return last, state
+        lone = _codex_counts(last)
+        pending = {f: state["pending"][f] + lone[f] for f in _CODEX_FIELDS}
+        return last, {"base": state["base"], "pending": pending}
+    current = _codex_counts(total)
+    fresh = {"base": current, "pending": dict.fromkeys(_CODEX_FIELDS, 0)}
+    if state is None:
+        return last, fresh
+    delta = {f: current[f] - state["base"][f] for f in _CODEX_FIELDS}
+    if any(v < 0 for v in delta.values()):
+        return last, fresh
+    delta = {f: max(0, delta[f] - state["pending"][f]) for f in _CODEX_FIELDS}
+    return ({f: v for f, v in delta.items() if v} if any(delta.values()) else {}), fresh
+
+
 def parse_codex():
     by_day = defaultdict(lambda: defaultdict(int))
     by_model = defaultdict(lambda: defaultdict(int))
@@ -1358,6 +1423,7 @@ def parse_codex():
                 continue
             
             sessions_scanned += 1
+            previous_usage = None
             try:
                 with open(rollout_path, encoding="utf-8", errors="ignore") as f:
                     for line in f:
@@ -1371,7 +1437,7 @@ def parse_codex():
                             payload = rec.get("payload") or {}
                             if payload.get("type") == "token_count":
                                 info = payload.get("info") or {}
-                                usage = info.get("last_token_usage") or {}
+                                usage, previous_usage = codex_rollout_usage(info, previous_usage)
                                 if not usage: continue
                                 
                                 folded = fold_openai_usage(usage)

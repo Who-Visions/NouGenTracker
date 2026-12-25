@@ -110,3 +110,25 @@ test('delta guard quarantines a price that jumps more than 50%', () => {
   applyDeltaGuard(fresh, prev);
   assert.match(fresh.models[0].bands[0].quarantined, /input moved 3 -> 30/);
 });
+
+test('gemini: the December 2026 page (HTML tables in Markdown) parses like the Markdoc one', () => {
+  const page = fixture('gemini_pricing_2026-12-24.md');
+  const { models, rejected } = parseGemini(page);
+  assert.deepEqual(rejected, []);
+  const by = Object.fromEntries(models.map((m) => [m.model, m]));
+  const rates = (b) => [b.input, b.output, b.cache_read];
+  assert.deepEqual(by['gemini-4-neon'].bands.map(rates), [[3, 15, 0.15]]);
+  assert.deepEqual(by['gemini-helium'].bands.map(rates), [[1.5, 7.5, 0.075]]);
+  assert.deepEqual(by['gemini-helium'].aliases, ['gemini-4-helium']);
+  assert.deepEqual(by['gemini-3-8-flash'].bands.map((b) => [...rates(b), b.valid_from, b.valid_until]), [
+    [0.75, 3.75, 0.075, null, '2027-01-01'],
+    [1.5, 7.5, 0.15, '2027-01-01', null],
+  ]);
+  assert.deepEqual(by['gemini-3-1-pro-preview'].bands.map(rates), [[2, 12, 0.2], [4, 18, 0.4]]);
+  // Without the Standard tier, Batch prices must not stand in for it.
+  assert.equal(parseGemini(page.replace(/^Standard\s*\n\s*<table>[\s\S]*?<\/table>/gm, '')).models.length, 0);
+});
+
+test('an Antigravity "-tiered-high" id falls back to its base model', () => {
+  assert.ok(modelCandidates('gemini-4-hydrogen-tiered-high').includes('gemini-4-hydrogen'));
+});
