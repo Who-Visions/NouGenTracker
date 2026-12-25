@@ -444,6 +444,12 @@ MODEL_PRICING.update(pricing_catalog.text_prices())
 MODEL_PRICING["gpt-5.6-sol-ultra"] = (*MODEL_PRICING["gpt-5.6-sol"][:3], EST)
 MODEL_PRICING.setdefault("gemini-4-carbon", (2.00, 10.00, 0.100, DOC))
 MODEL_PRICING.setdefault("gemini-4-argon", (2.00, 10.00, 0.100, DOC))
+# Read from ai.google.dev/gemini-api/docs/pricing on 2026-12-24 (Standard tier). Google's docs
+# redirect the id gemini-4-helium to gemini-helium.
+MODEL_PRICING.setdefault("gemini-4-neon", (3.00, 15.00, 0.150, DOC))
+MODEL_PRICING.setdefault("gemini-4-hydrogen", (1.50, 7.50, 0.075, DOC))
+MODEL_PRICING.setdefault("gemini-helium", (1.50, 7.50, 0.075, DOC))
+MODEL_PRICING.setdefault("gemini-4-helium", MODEL_PRICING["gemini-helium"])
 # Unknown model: conservative estimate so the bill never silently reads $0.
 DEFAULT_PRICING = (1.00, 4.00, 0.100, EST)
 
@@ -532,7 +538,7 @@ def price_for(model_name, when=None):
 _VARIANT_SUFFIXES = tuple(
     s.strip().lower() for s in os.environ.get(
         "MODEL_VARIANT_SUFFIXES",
-        "high,xhigh,max,ultra,medium,low,minimal,thinking,latest,preview,customtools").split(",")
+        "high,xhigh,max,ultra,medium,low,minimal,thinking,latest,preview,customtools,tiered").split(",")
     if s.strip())
 
 

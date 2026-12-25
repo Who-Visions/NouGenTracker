@@ -40,7 +40,7 @@ export function modelCandidates(raw) {
   out.push(noLatest);
   // A reasoning-effort suffix ("gemini-4-neon-low", "gpt-5-high") selects how long the model
   // thinks, not a different price card: the extra tokens are billed as output at the base rate.
-  out.push(noLatest.replace(/-(?:minimal|low|medium|high|xhigh|max)$/, ''));
+  out.push(noLatest.replace(/(?:-tiered)?-(?:minimal|low|medium|high|xhigh|max)$/, ''));
   return [...new Set(out.filter(Boolean))];
 }
 
