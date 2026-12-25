@@ -100,7 +100,7 @@ _OWNER = re.compile(
 #: data), .handoffs/ (relay records), dashboard.html (a page rendered from the
 #: dailies), regen_whoart_dailies.py (a one-off repair of one box's history).
 RUNTIME = [
-    "tracker_live.py", "tracker_query.py", "token_tracker.py", "fleet_dailies.py", "fleet_summary.py",
+    "tracker_live.py", "tracker_machine.py", "tracker_query.py", "token_tracker.py", "fleet_dailies.py", "fleet_summary.py",
     "pricing_live.py", "pricing_catalog.py", "public_surface.py", "subscriptions.py", "run_daily.py",
     "audit_daemon.py", "dashboard.py", "nougen_mesh.py", "nougen.tools.json",
     "integrations/nougen_usage_mcp.py", "integrations/mcp_triage.py",
