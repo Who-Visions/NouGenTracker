@@ -20,6 +20,8 @@ export const SOURCE_LABEL = 'NouGen fleet dailies (committed per-machine exports
 // next_since until the window is complete, the same way the fleet tracker_spend tool pages.
 export const MAX_FETCHES = 40;
 const LISTING_TTL = 600;
+// Last good listing, served when GitHub refuses (anonymous calls share a rate limit per egress IP).
+const STALE_TTL = 7 * 86400;
 const BLOB_TTL = 30 * 86400;
 const RESULT_TTL = 600;
 const DAY = 86400000;
@@ -288,19 +290,28 @@ async function cached(cache, key, ttl, make) {
   return { value, cached: false };
 }
 
-// One listing of every dailies file with its blob sha (git trees API, unauthenticated).
-export async function listDailies({ fetchImpl, cache, repo = DAILIES_REPO }) {
+// One listing of every dailies file with its blob sha (git trees API). `token` is optional and only
+// raises GitHub's rate limit; the repo is public.
+export async function listDailies({ fetchImpl, cache, repo = DAILIES_REPO, token }) {
   const url = `https://api.github.com/repos/${repo.owner}/${repo.repo}/git/trees/${repo.ref}?recursive=1`;
   const { value } = await cached(cache, `https://trckr.cache/dailies-tree/${repo.owner}/${repo.repo}/${repo.ref}`, LISTING_TTL, async () => {
-    const r = await fetchImpl(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'nougen-trckr' } });
-    if (!r.ok) throw new Error(`dailies listing: GitHub answered ${r.status}`);
+    const auth = token ? { authorization: `Bearer ${token}` } : {};
+    const r = await fetchImpl(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'nougen-trckr', ...auth } });
+    const stale = new Request(`https://trckr.cache/dailies-stale/${repo.owner}/${repo.repo}/${repo.ref}`);
+    if (!r.ok) {
+      const last = cache ? await cache.match(stale) : null;
+      if (last) return { ...(await last.json()), stale: true };
+      throw new Error(`dailies listing: GitHub answered ${r.status}`);
+    }
     const body = await r.json();
     const files = [];
     for (const t of body.tree || []) {
       const m = t.type === 'blob' && PATH_RE.exec(t.path);
       if (m) files.push({ machine: m[1], date: m[2], path: t.path, sha: t.sha });
     }
-    return { sha: body.sha, truncated: !!body.truncated, files };
+    const listing = { sha: body.sha, truncated: !!body.truncated, files };
+    if (cache) await cache.put(stale, new Response(JSON.stringify(listing), { headers: { 'content-type': 'application/json', 'cache-control': `max-age=${STALE_TTL}` } }));
+    return listing;
   });
   return value;
 }
@@ -364,9 +375,9 @@ export function resolveRange({ window, since, until, now = new Date() }) {
 // One call: reads what it can of the window within the per-call budget and returns the window's
 // view so far. Progress is kept in the cache under the dailies tree sha, so calling again with the
 // same window carries on from next_since; when next_since is null the window is complete.
-export async function fleetHistory({ fetchImpl, cache = null, window = '7d', since, until, now = new Date(), repo, maxFetches, prices } = {}) {
+export async function fleetHistory({ fetchImpl, cache = null, window = '7d', since, until, now = new Date(), repo, maxFetches, prices, token } = {}) {
   const range = resolveRange({ window, since, until, now });
-  const listing = await listDailies({ fetchImpl, cache, repo });
+  const listing = await listDailies({ fetchImpl, cache, repo, token });
   const progressKey = `https://trckr.cache/dailies-progress/${listing.sha}/${range.since}/${range.until}`;
   let prior = null;
   if (cache) {
@@ -389,7 +400,9 @@ export async function fleetHistory({ fetchImpl, cache = null, window = '7d', sin
     view.days_missing = Math.max(0, view.days_missing - unread);
     view.missing_days = view.missing_days.filter((d) => d < next_since);
   }
-  return { ...view, next_since, complete: !next_since, repo_tree: listing.sha, listing_truncated: !!listing.truncated };
+  const stale = !!listing.stale;
+  if (stale) view.warnings = [...view.warnings, 'GitHub refused the listing refresh: totals use the last good file list (up to 7 days old) and may miss newer dailies'];
+  return { ...view, next_since, complete: !next_since && !stale, repo_tree: listing.sha, listing_truncated: !!listing.truncated, listing_stale: stale };
 }
 
 // Plain-text lines for the MCP tool's content.

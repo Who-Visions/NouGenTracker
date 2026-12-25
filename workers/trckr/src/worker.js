@@ -90,7 +90,7 @@ export function makeApp(env, deps = {}) {
   const mcps = new Map();
   // Fleet history reads the public repo's committed dailies, cached with the Workers Cache API.
   const historyCache = () => (deps.historyCache !== undefined ? deps.historyCache : globalThis.caches?.default || null);
-  const history = (a) => fleetHistory({ fetchImpl: deps.historyFetch || deps.fetchImpl || ((...x) => globalThis.fetch(...x)), cache: historyCache(), now: deps.now ? new Date(deps.now()) : new Date(), ...a });
+  const history = (a) => fleetHistory({ fetchImpl: deps.historyFetch || deps.fetchImpl || ((...x) => globalThis.fetch(...x)), cache: historyCache(), token: env.TRCKR_GITHUB_TOKEN, now: deps.now ? new Date(deps.now()) : new Date(), ...a });
   const mcpFor = (who) => {
     if (!mcps.has(who.tenant)) mcps.set(who.tenant, createMcp({ store, tenant: who.tenant, fleet: who.fleet, fetchImpl: deps.fetchImpl, canRefresh: env.TRCKR_REFRESH !== 'off', history }));
     return mcps.get(who.tenant);
