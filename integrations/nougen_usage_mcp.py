@@ -438,7 +438,7 @@ def tool_live_status(
         raise TrackerError(
             "cannot find the NouGenTracker checkout for passive status. Set "
             "NOUGENTRACKER_DIR to its location on this machine.")
-    data = inspect_tracker(root, expected_machines(), stale_after_days)
+    data = inspect_tracker(root, expected_machines(root), stale_after_days)
     rows = [f"{item['machine']}: {item['state']} "
             f"({item['latest_day'] or 'no daily'})"
             for item in data["machines"]]
@@ -471,7 +471,7 @@ def tool_tracker_query(
     else:
         if machine:
             raise ValueError("machine cannot be combined with fleet scope")
-        machines = expected_machines()
+        machines = expected_machines(root)
     instant = as_of or datetime.now(dt_timezone.utc).isoformat()
     data = query_tracker_dailies(
         root, machines=machines, scope=scope, period=period, as_of=instant, timezone=timezone,

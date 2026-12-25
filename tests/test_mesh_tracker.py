@@ -53,6 +53,21 @@ def test_existing_fleet_hosts_file_still_counts(tmp_path, monkeypatch):
     assert tracker_live.expected_machines() == ["peer9", "tester-box"]
 
 
+def test_peer_publishing_under_another_name_is_expected_there(tmp_path, monkeypatch):
+    root = Path(nougen_mesh.home())
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "fleet_hosts.json").write_text(json.dumps({"nodes": {
+        "nodea": {"host_patterns": ["nodea1tb", "nodea"]},
+        "nodeb": {"host_patterns": ["studio"]},
+        "nodec": {"host_patterns": ["nodec"]}}}), encoding="utf-8")
+    monkeypatch.setenv("NOUGEN_MACHINE", "tester-box")
+    for name in ("nodea1tb", "studio-pc", "tester-box"):
+        (tmp_path / "dailies" / name).mkdir(parents=True)
+    assert tracker_live.expected_machines(tmp_path) == ["nodea1tb", "nodec", "studio-pc", "tester-box"]
+    seen = {m["machine"] for m in tracker_live.inspect_tracker(tmp_path)["machines"]}
+    assert "nodea1tb" in seen and "nodea" not in seen
+
+
 def test_explicit_expected_list_wins(tmp_path, monkeypatch):
     _mesh_file(tmp_path, monkeypatch, {"nodes": {"peer1": {}}})
     monkeypatch.setenv("NOUGENTRACKER_EXPECTED_MACHINES", "a, B")
