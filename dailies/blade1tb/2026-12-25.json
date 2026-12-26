@@ -9,15 +9,15 @@
     "reasoning": 0
   },
   "exact": {
-    "cache_creation": 15333442,
-    "cache_read": 662647954,
-    "input_tokens": 2347047,
-    "output_tokens": 2902402,
+    "cache_creation": 15551070,
+    "cache_read": 664570116,
+    "input_tokens": 2347067,
+    "output_tokens": 2905854,
     "reasoning": 0
   },
-  "generated_at": "2026-12-25T22:50:07-05:00",
+  "generated_at": "2026-12-26T00:10:35-05:00",
   "generated_by": "claude-cli",
-  "invocations": 2586,
+  "invocations": 2596,
   "machine": "blade1tb",
   "models": {
     "<synthetic>": {
@@ -49,10 +49,10 @@
       "reasoning": 0
     },
     "claude-opus-5-6": {
-      "cache_creation": 10905264,
-      "cache_read": 371488682,
-      "input_tokens": 2812,
-      "output_tokens": 1474561,
+      "cache_creation": 11122892,
+      "cache_read": 373410844,
+      "input_tokens": 2832,
+      "output_tokens": 1478013,
       "reasoning": 0
     },
     "claude-sonnet-5-6": {
@@ -70,17 +70,17 @@
       "reasoning": 0
     }
   },
-  "partial": true,
+  "partial": false,
   "provider_stats": {
     "Claude Code": {
-      "cache_hit_ratio": 0.9771,
-      "cache_write_tokens": 15333442,
+      "cache_hit_ratio": 0.9768,
+      "cache_write_tokens": 15551070,
       "distinct_sessions": 17,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
-      "total_tokens": 672056150,
-      "uncached_input_tokens": 15338560
+      "total_tokens": 674199412,
+      "uncached_input_tokens": 15556208
     }
   },
   "schema": 3,
@@ -159,18 +159,18 @@
       "reasoning": 0
     },
     "Claude Code": {
-      "cache_creation": 15333442,
-      "cache_read": 654455645,
-      "input_tokens": 5118,
-      "output_tokens": 2261945,
+      "cache_creation": 15551070,
+      "cache_read": 656377807,
+      "input_tokens": 5138,
+      "output_tokens": 2265397,
       "reasoning": 0
     }
   },
   "totals": {
-    "cache_creation": 15333442,
-    "cache_read": 662647954,
-    "input_tokens": 2347047,
-    "output_tokens": 2902402,
+    "cache_creation": 15551070,
+    "cache_read": 664570116,
+    "input_tokens": 2347067,
+    "output_tokens": 2905854,
     "reasoning": 0
   }
 }
