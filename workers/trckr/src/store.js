@@ -66,6 +66,10 @@ export function createStore(db) {
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
 
+  const requeueDay = (owner, at) => run(
+    "INSERT INTO settings (key, value, created_at) VALUES (?, '', ?) ON CONFLICT(key) DO UPDATE SET created_at = excluded.created_at",
+    `dedupe_day:${easternDay(at)} ${owner}`, new Date().toISOString());
+
   return {
     // Which of the tables this code needs are missing from the database. A code-only deploy
     // can land ahead of `d1 migrations apply`; this turns the resulting random 500s into one
@@ -199,6 +203,9 @@ export function createStore(db) {
         p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(), t.plan || null,
         accounting, unknown, low, high, receipt, reconciledRequestId, reconciledLane,
       );
+      // A row that leaves its day (a corrected time, or folded into another row) changes that day's totals.
+      const was = await all('SELECT id, at FROM turns WHERE id IN (?, ?)', id, supersededId);
+      for (const w of was) if (w.id === supersededId || easternDay(w.at) !== easternDay(t.at)) await requeueDay(owner, w.at);
       if (supersededId) await db.batch([db.prepare('DELETE FROM turns WHERE id = ?').bind(supersededId), upsert]);
       else await upsert.run();
       const row = await first('SELECT * FROM turns WHERE id = ?', id);
@@ -358,6 +365,13 @@ export function createStore(db) {
     },
     async hoursReceivedSince(received_at) {
       return all('SELECT DISTINCT owner, substr(at, 1, 13) AS hour FROM turns WHERE received_at > ?', received_at);
+    },
+    async requeuedDays() {
+      return all("SELECT substr(key, 12) AS item, key, created_at FROM settings WHERE key LIKE 'dedupe_day:%'");
+    },
+    // Only what this pass read: a day queued again meanwhile has a newer created_at and stays.
+    async clearRequeued(list) {
+      for (const r of list) await run('DELETE FROM settings WHERE key = ? AND created_at = ?', r.key, r.created_at);
     },
     async dedupeRows(owner, since, until) {
       return all(

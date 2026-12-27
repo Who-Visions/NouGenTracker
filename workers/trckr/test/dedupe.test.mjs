@@ -65,7 +65,7 @@ test('days split at Eastern midnight, not UTC', async () => {
 
 test('one request under two lane names of one machine counts once', async () => {
   const { d1, store } = setup();
-  put(d1, { lane: 'phoebus', request_id: 'msg_1' });
+  put(d1, { lane: 'phoebus', request_id: 'msg_1', model: 'claude-opus-5-5[1m]' });
   put(d1, { lane: 'phoebus-claude-code', request_id: 'msg_1' });
   put(d1, { lane: 'whoart-claude-code', request_id: 'msg_1' }); // another machine is another request
   await dedupe(store);
@@ -76,8 +76,9 @@ test('one request under two lane names of one machine counts once', async () => 
 test('one session total under two lanes counts once; differing rows both count', async () => {
   const { d1, store } = setup();
   const s = { session_id: 'session_x', input_tokens: 5000 };
-  put(d1, { ...s, lane: 'duet-cloud', model: 'claude-opus-5-5[1m]' }); put(d1, { ...s, lane: 'duet-cloud-thread' });
-  put(d1, { ...s, lane: 'duet-heartbeat', input_tokens: 5001 });
+  put(d1, { ...s, lane: 'duet-cloud', model: 'claude-opus-5-5[1m]', request_id: 'total-session_x' });
+  put(d1, { ...s, lane: 'duet-cloud-thread', request_id: 'backfill-session_x' });
+  put(d1, { ...s, lane: 'duet-heartbeat', input_tokens: 5001, request_id: 'other-session_x' });
   await dedupe(store);
   assert.deepEqual((await store.usage(OWNER, { group_by: 'lane' })).map((r) => r.key).sort(), ['duet-cloud-thread', 'duet-heartbeat']);
 });
@@ -114,7 +115,7 @@ test('every row stays: no row is deleted, and a session keeps its own spend', as
 
 test('a session filed twice does not double its budget', async () => {
   const { d1, store } = setup();
-  for (const lane of ['duet-cloud', 'duet-cloud-thread']) put(d1, { lane, session_id: 'session_y' });
+  for (const lane of ['duet-cloud', 'duet-cloud-thread']) put(d1, { lane, session_id: 'session_y', request_id: `${lane}-session_y` });
   await dedupe(store);
   assert.equal((await store.sessionSpend(OWNER, 'session_y')).spent_nano, 1e9);
 });
@@ -144,4 +145,35 @@ test('lane names map to machines, and the map can be extended', () => {
   assert.equal(laneMachine('phoebus-bench'), null);
   assert.equal(laneMachine('newbox-claude-code'), 'newbox');
   assert.equal(laneMachine('odd-lane', { 'odd-lane': 'newbox' }), 'newbox');
+});
+
+test('two real turns that happen to match in size both count', async () => {
+  const { d1, store } = setup();
+  put(d1, { lane: 'lane-a', session_id: 'moved' }); put(d1, { lane: 'lane-b', session_id: 'moved' });
+  await dedupe(store);
+  assert.equal(await total(store), 2);
+  assert.equal((await store.sessionSpend(OWNER, 'moved')).spent_nano, 2e9);
+});
+
+test('a model only the daily saw still counts; one under another spelling does not', async () => {
+  const { d1, store } = setup();
+  put(d1, { model: 'claude-haiku-5-5', input_tokens: 99000 });
+  daily(d1, { model: 'claude-haiku-5.5', input_tokens: 99000 });
+  daily(d1, { model: 'claude-opus-5-5', input_tokens: 900, cost_nano: 5e9 });
+  await dedupe(store);
+  assert.equal(await total(store), 6);
+});
+
+test('a turn corrected to another day frees the daily it covered', async () => {
+  const { d1, store } = setup();
+  const turn = (at) => store.recordTurn(OWNER, { lane: 'blade1tb-claude-code', session_id: 's1', request_id: 'moves' }, {
+    turn: { provider: 'anthropic', model: 'claude-opus-5-5', at, input_tokens: 100, output_tokens: 0, cache_read_tokens: 0, cache_write_5m_tokens: 0, cache_write_1h_tokens: 0, reasoning_tokens: 0 }, status: 'priced', cost_nano: 1e9 });
+  const later = () => new Date(Date.now() + 3600000);
+  await turn('2026-12-05T15:00:00Z'); daily(d1, { cost_nano: 2e9 });
+  await dedupe(store, { now: later });
+  assert.equal(await total(store), 1);
+  await turn('2026-12-06T15:00:00Z');
+  await dedupe(store, { now: later });
+  assert.equal(await total(store), 3);
+  assert.deepEqual(await store.requeuedDays(), []);
 });

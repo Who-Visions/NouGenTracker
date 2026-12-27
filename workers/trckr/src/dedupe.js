@@ -14,7 +14,7 @@ const DAILY_LANES = { 'xoah-muse': 'xoah' };
 export const LIVE_COVERS = 0.99;
 export const MAX_DAYS = 25;
 // Rows can land a little after their received_at was stamped, so each pass looks back this far.
-const OVERLAP_MS = 120000;
+const OVERLAP_MS = 15 * 60000;
 
 export function laneMachine(lane, extra = {}) {
   if (extra[lane]) return extra[lane];
@@ -39,6 +39,10 @@ function family(r) {
 
 // "claude-opus-5-5[1m]" is claude-opus-5-5 with a longer context, and lanes differ on writing it.
 const baseModel = (m) => String(m).replace(/\[[^\]]*\]$/, '');
+// Do two names mean one model? Writers differ on case, dots, "-thinking" and how much version they
+// give: "muse-spark", "muse-spark-1.3" and "muse-spark-1-3" are one.
+const plain = (m) => baseModel(m).toLowerCase().replace(/\./g, '-').replace(/-thinking$/, '');
+const sameModel = (a, b) => a === b || a.startsWith(`${b}-`) || b.startsWith(`${a}-`);
 const isRollup = (r) => r.status === 'session_rollup' || String(r.request_id).startsWith('rollup:');
 const sum = (rows) => rows.reduce((s, r) => s + r.tokens, 0);
 const groupBy = (rows, key) => {
@@ -63,10 +67,10 @@ export function markDuplicates(rows, extraLanes = {}) {
   };
   // The same request under two lane names of one machine: keep the fuller row, then the tool's own lane.
   const own = (r) => (r.lane.endsWith('-claude-code') ? 0 : 1);
-  keepFirst(groupBy(left(), (r) => (machine(r) ? JSON.stringify([machine(r), r.request_id, r.model]) : null)), (a, b) => b.tokens - a.tokens || own(a) - own(b));
+  keepFirst(groupBy(left(), (r) => (machine(r) ? JSON.stringify([machine(r), r.request_id, baseModel(r.model)]) : null)), (a, b) => b.tokens - a.tokens || own(a) - own(b));
   // The same session total under two lanes, equal to the last token: keep the more specific name.
-  // Machine lanes post single turns, where equal counts can be two real turns, so they are left out.
-  keepFirst(groupBy(left(), (r) => (r.session_id && r.tokens && !dailyMachine(r.lane) && !machine(r)
+  // A session total names its session in its request id; two turns that merely match in size do not.
+  keepFirst(groupBy(left(), (r) => (r.session_id && r.tokens && String(r.request_id).includes(r.session_id) && !dailyMachine(r.lane) && !machine(r)
     ? JSON.stringify([r.session_id, baseModel(r.model), r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write, r.cost_nano]) : null)), (a, b) => b.lane.length - a.lane.length);
   // Live turns against the daily for the same machine and counter.
   const live = groupBy(left(), (r) => (!dailyMachine(r.lane) && machine(r) ? JSON.stringify([machine(r), family(r)]) : null));
@@ -77,7 +81,9 @@ export function markDuplicates(rows, extraLanes = {}) {
     const [name, fam] = JSON.parse(k);
     // Live Antigravity turns are local estimates of part of the day; its daily is the fuller count.
     const liveWins = fam !== 'antigravity' && sum(l) >= LIVE_COVERS * sum(d);
-    for (const r of liveWins ? d : l) marks.set(r.id, `${liveWins ? 'live' : 'daily'}:${name}`);
+    // A model the live turns never saw is missing from them, not repeated: its daily row still counts.
+    const seen = liveWins ? [...new Set(l.map((r) => plain(r.model)))] : [];
+    for (const r of liveWins ? d.filter((x) => seen.some((m) => sameModel(m, plain(x.model)))) : l) marks.set(r.id, `${liveWins ? 'live' : 'daily'}:${name}`);
   }
   return marks;
 }
@@ -88,6 +94,9 @@ export async function dedupeTurns(store, { now = () => new Date(), maxDays = MAX
   const state = (await store.dedupeState()) || { through: '', pending: [] };
   const todo = new Set(state.pending);
   for (const r of await store.hoursReceivedSince(state.through)) todo.add(`${easternDay(new Date(`${r.hour}:00:00Z`))} ${r.owner}`);
+  // Days a row moved away from: nothing left there carries a new received_at.
+  const requeued = await store.requeuedDays();
+  for (const r of requeued) todo.add(r.item);
   const queue = [...todo].sort().reverse();
   let changed = 0;
   for (const item of queue.slice(0, maxDays)) {
@@ -103,5 +112,6 @@ export async function dedupeTurns(store, { now = () => new Date(), maxDays = MAX
   }
   const pending = queue.slice(maxDays);
   await store.saveDedupeState({ through: new Date(at.getTime() - OVERLAP_MS).toISOString(), pending });
+  await store.clearRequeued(requeued);
   return { days: Math.min(queue.length, maxDays), changed, pending: pending.length };
 }
