@@ -22,7 +22,7 @@ test('a Gemini model no live page lists takes the Google Cloud rate for its date
 
 test('experiment ids and other providers never take the Google Cloud rate', async () => {
   const store = freshStore();
-  for (const t of [{ model: 'gemini-3.8-flash-n' }, { model: 'gemini-3-flash-a' }, { provider: 'anthropic', model: 'gemini-3.7-flash' }]) {
+  for (const t of [{ model: 'gemini-3.8-flash-n' }, { model: 'gemini-3-flash-a' }, { model: 'gemini-3-flash-c', at: '2026-06-01T12:00:00Z' }, { provider: 'anthropic', model: 'gemini-3.7-flash' }]) {
     assert.equal((await priceTurn(store, { ...TURN, at: '2026-09-01T12:00:00Z', ...t })).status, 'unpriced', JSON.stringify(t));
   }
 });
