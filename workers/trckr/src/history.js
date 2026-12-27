@@ -122,13 +122,24 @@ export function emptySums(since, until) {
   return { since, until, list_cost: 0, no_cache_cost: 0, exact: zero(), estimated: zero(), parts_usd: zeroParts(), invocations: 0, days: [], partial_days: [], machines: {}, models: {}, counters: [] };
 }
 
+// Antigravity's counts are real, so its "(estimated)" label does not split them off: they join the exact
+// bucket. Muse's cache split is a real estimate and stays apart. Same rule as fleet_summary.count_in_full.
+function countInFull(rec) {
+  const labeled = Object.keys(rec.models || {}).filter((m) => m.includes('(estimated)'));
+  if (!labeled.some((m) => /gemini|claude|gpt/i.test(m)) || labeled.some((m) => /muse/i.test(m))) return rec;
+  const exact = {};
+  for (const f of BUCKET_FIELDS) exact[f] = int((rec.exact || {})[f]) + int((rec.estimated || {})[f]);
+  return { ...rec, exact, estimated: {} };
+}
+
 // Fold records (already inside the window) into sums. Plain JSON in and out, so partial sums from
 // paged calls merge with mergeSums.
 export function addRecords(sums, records, prices) {
   const days = new Set(sums.days);
   const partial = new Set(sums.partial_days);
   const counters = new Set(sums.counters);
-  for (const rec of records) {
+  for (const raw of records) {
+    const rec = countInFull(raw);
     const day = rec.date;
     const m = (sums.machines[rec.machine] ||= { list_cost: 0, no_cache_cost: 0, tokens: 0, invocations: 0, days: [] });
     days.add(day);

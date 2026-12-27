@@ -38,9 +38,38 @@ test('default classification: provider usage is verified, existing estimate mark
     { ...OPUS, input_tokens: 25000 },
     { ...OPUS, request_id: 'msg_3', accounting: 'guessed', input_tokens: 25000 },
   ]);
-  assert.deepEqual(r.turns.map((t) => t.accounting || t.error), ['verified', 'estimated', 'estimated', 'estimated', 'verified', 'estimated', 'accounting must be verified, estimated or reconciled']);
+  assert.deepEqual(r.turns.map((t) => t.accounting || t.error), ['verified', 'estimated', 'verified', 'estimated', 'verified', 'estimated', 'accounting must be verified, estimated or reconciled']);
   assert.match(r.turns[5].request_id, /^ngr_[0-9a-f]{24}$/, 'an estimate with no request id gets one');
   assert.equal(r.recorded, 6);
+});
+
+test('Antigravity counts in full whatever the sender calls it; Muse and other estimates keep their label', async () => {
+  const { post, session } = await setup();
+  const t = { ...OPUS, session_id: 's-agy', input_tokens: 25000, accounting: 'estimated' };
+  const r = await post('/v1/turns', [
+    { ...t, request_id: 'agy-1-t1', lane: 'antigravity' },
+    { ...t, request_id: 'x1', lane: 'phoebus-antigravity' },
+    { ...t, request_id: 'x2', lane: 'cli', client: 'antigravity' },
+    { ...t, request_id: 'dailies:whoart:2026-05-20:m:est', lane: 'whoart-dailies-backfill', client: 'dailies-backfill-est' },
+  ]);
+  assert.deepEqual(r.turns.map((x) => x.accounting), ['verified', 'verified', 'verified', 'verified']);
+  const s = await session('s-agy');
+  assert.deepEqual([s.turns, r6(s.billed_cost_usd), s.estimated_cost_usd], [4, 0.4, 0]);
+  const other = await post('/v1/turns', [
+    { ...t, request_id: 'd1', lane: 'htch-runtime-dailies-backfill', client: 'dailies-backfill-est', provider: 'meta', model: 'muse-spark-1.3', cache_read_low_tokens: 0, cache_read_high_tokens: 0 },
+    { ...t, request_id: 'd2', lane: 'claude-duet' },
+  ]);
+  assert.deepEqual(other.turns.map((x) => x.accounting), ['estimated', 'estimated']);
+});
+
+test('a Claude model Antigravity files under google bills at Anthropic rates', async () => {
+  const { post } = await setup();
+  const r = await post('/v1/turns', [
+    { ...OPUS, request_id: 'p1', input_tokens: 25000 },
+    { ...OPUS, request_id: 'p3', model: `${OPUS.model}-medium`, provider: 'google', input_tokens: 25000 },
+  ]);
+  assert.ok(r.turns[0].cost_usd > 0);
+  assert.deepEqual(r.turns.map((x) => x.cost_usd), Array(2).fill(r.turns[0].cost_usd));
 });
 
 test('an explicit estimate keeps its cost range and unknown fields, and returns a generated receipt id', async () => {
@@ -81,8 +110,8 @@ test('reconciling replaces the estimate in place: verified numbers, one turn, no
   assert.deepEqual([tot.turns, r6(tot.cost_usd), tot.reconciled_turns], [1, 0.2, 1]);
 
   // Same lane + request id also reconciles, without a receipt.
-  await post('/v1/turns', [{ ...OPUS, lane: 'agy', request_id: 'agy-1-t1', session_id: 's-rec2', input_tokens: 25000, accounting: 'estimated' }]);
-  const r = await post('/v1/turns', [{ ...OPUS, lane: 'agy', request_id: 'agy-1-t1', session_id: 's-rec2', input_tokens: 75000, accounting: 'verified' }]);
+  await post('/v1/turns', [{ ...OPUS, lane: 'web', request_id: 'web-9-t1', session_id: 's-rec2', input_tokens: 25000, accounting: 'estimated' }]);
+  const r = await post('/v1/turns', [{ ...OPUS, lane: 'web', request_id: 'web-9-t1', session_id: 's-rec2', input_tokens: 75000, accounting: 'verified' }]);
   assert.equal(r.turns[0].accounting, 'reconciled');
   tot = await session('s-rec2');
   assert.deepEqual([tot.turns, r6(tot.billed_cost_usd), tot.estimated_cost_usd], [1, 0.3, 0]);
@@ -162,9 +191,10 @@ test('migration 0008 backfills accounting from the markers already in the data',
   ins.run('a0000000000000000000000000000001', 'phoebus-opus', 'msg_1', 'claude-code');
   ins.run('a0000000000000000000000000000002', 'chrome-ext', 'ext:k', 'trckr-ext-est');
   ins.run('a0000000000000000000000000000003', 'antigravity', 'agy-x-t1', null);
+  ins.run('a0000000000000000000000000000004', 'whoart-dailies-backfill', 'dailies:whoart:2026-05-20:m:est', 'dailies-backfill-est');
   for (const f of files.slice(at)) db.exec(readFileSync(new URL(f, dir), 'utf8'));
   const rows = db.prepare('SELECT accounting, cost_low_nano, cost_high_nano, receipt_id FROM turns ORDER BY id').all().map((r) => ({ ...r }));
-  assert.deepEqual(rows.map((r) => r.accounting), ['verified', 'estimated', 'estimated']);
-  assert.deepEqual(rows.map((r) => r.cost_low_nano), [null, 100, 100]);
+  assert.deepEqual(rows.map((r) => r.accounting), ['verified', 'estimated', 'verified', 'verified'], '0012 counts Antigravity in full');
+  assert.deepEqual(rows.map((r) => r.cost_low_nano), [null, 100, null, null]);
   assert.equal(rows[0].receipt_id, 'ngr_a00000000000000000000000');
 });

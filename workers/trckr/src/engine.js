@@ -93,7 +93,9 @@ export async function resolvePrice(store, turn) {
   if (t.provider && LOCAL_PROVIDERS.has(t.provider)) {
     return { found: true, local: true, provider: t.provider, model: normalizeModel(t.model), basis: 'self-hosted: no API price, tokens tracked at $0' };
   }
-  const order = t.provider && FIRST_PARTY.includes(t.provider) ? [t.provider] : FIRST_PARTY;
+  // Antigravity runs Claude and GPT too and files them under Google: the model's own maker sets the price.
+  const maker = t.provider === 'google' ? (/^claude-/i.test(t.model) ? 'anthropic' : /^gpt-/i.test(t.model) ? 'openai' : null) : null;
+  const order = maker ? [maker] : t.provider && FIRST_PARTY.includes(t.provider) ? [t.provider] : FIRST_PARTY;
   for (const source of order) {
     let snap = await store.snapshotAt(source, t.snapshot_at || t.at);
     let basis = 'read at or before the turn';

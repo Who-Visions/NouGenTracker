@@ -185,10 +185,11 @@ def test_a_cached_answer_says_so(monkeypatch, tmp_path):
     assert data["as_of"] == "cached" and data["cache_age_seconds"] == 400.0
 
 
-def test_estimated_models_are_named(monkeypatch, tmp_path):
+def test_antigravity_models_are_not_called_estimated(monkeypatch, tmp_path):
     mod = _load(monkeypatch, tmp_path)
     data = _call(mod, monkeypatch, "fleet_token_usage")["result"]["structuredContent"]
-    assert "gemini-3.5-flash-high" in data["estimated_sources"]
+    assert data["estimated_sources"] == []
+    assert mod.estimated_note("  $1.00  muse-spark-1-3 (estimated)") == ["muse-spark-1-3"]
 
 
 def test_fleet_answer_warns_that_silence_is_not_zero(monkeypatch, tmp_path):
@@ -197,13 +198,13 @@ def test_fleet_answer_warns_that_silence_is_not_zero(monkeypatch, tmp_path):
     assert "stopped publishing" in data["caveat"]
 
 
-def test_my_usage_declares_itself_estimated(monkeypatch, tmp_path):
+def test_my_usage_is_reported_in_full(monkeypatch, tmp_path):
     mod = _load(monkeypatch, tmp_path)
     report = "--- Google Antigravity (Hybrid) ---\n2026-07-31  1  2  3  0\n"
     monkeypatch.setattr(mod, "run_tracker", lambda a, k: (report, 0.0))
     out = _call(mod, monkeypatch, "my_token_usage")["result"]
-    assert out["structuredContent"]["measured"] is False
-    assert "estimated" in out["content"][0]["text"].lower()
+    assert out["structuredContent"]["measured"] is True
+    assert "estimated" not in out["content"][0]["text"].lower()
 
 
 def test_empty_report_does_not_pretend_to_be_zero_usage(monkeypatch, tmp_path):
@@ -454,7 +455,8 @@ def test_resource_round_trip(monkeypatch, tmp_path):
         "jsonrpc": "2.0", "id": 2, "method": "resources/read",
         "params": {"uri": uri}})
     payload = json.loads(read[0]["result"]["contents"][0]["text"])
-    assert payload["estimated_lanes"] == ["Antigravity"]
+    assert payload["estimated_lanes"] == []
+    assert "Antigravity" in payload["exact_lanes"]
 
 
 def test_unknown_resource_is_rejected(monkeypatch, tmp_path):

@@ -1,6 +1,6 @@
 """Backfill the trckr ledger (D1 turns) from committed dailies for machine-days it has no rows for.
 
-One estimated turn per (machine, day, model). request_id is deterministic
+One turn per (machine, day, model). request_id is deterministic
 (dailies:<machine>:<day>:<model>), so a re-run is idempotent. Days the ledger already has rows
 for are skipped, so live per-turn data is never double counted.
 
@@ -37,7 +37,7 @@ def turns_for(machine, day, doc):
             "request_id": f"dailies:{machine}:{day}:{clean}{':est' if clean != model.strip() else ''}"[:200],
             "lane": f"{machine}-dailies-backfill",
             "session_id": f"dailies:{machine}:{day}",
-            "client": "dailies-backfill-est",
+            "client": "dailies-backfill",
             "model": clean,
             "at": f"{day}T12:00:00Z",
             "input_tokens": tok["input_tokens"],
@@ -46,7 +46,7 @@ def turns_for(machine, day, doc):
             "cache_write_5m_tokens": tok["cache_creation"],
             "cache_write_1h_tokens": 0,
             "reasoning_tokens": tok["reasoning"],
-            "accounting": "estimated",
+            "accounting": "verified",
         }
         p = provider(clean)
         if p:

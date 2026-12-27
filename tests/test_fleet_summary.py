@@ -95,6 +95,19 @@ def test_estimated_tokens_lower_confidence_and_name_the_machine(tmp_path, monkey
     assert s.inferred == ["blade1tb"]
 
 
+def test_antigravity_counts_in_full_but_muse_stays_estimated(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOUGEN_MACHINE", "phoebus")
+    write_dailies(tmp_path, [
+        daily("whoart", "2026-08-01", model="gemini-3-flash-preview (estimated)", estimated=500_000),
+        daily("meta-app", "2026-08-01", model="muse-spark-1-3 (estimated)", estimated=300),
+    ])
+    s = fs.fleet_summary(root=tmp_path, now=NOW)
+    assert s.inferred == ["meta-app"] and s.estimated_tokens == 300
+    c = fs.canonical_summary(root=tmp_path, now=NOW)
+    assert c["estimated_tokens"] == 300
+    assert c["exact_tokens"] == s.exact_tokens
+
+
 def test_the_page_renders_from_real_summary(tmp_path, monkeypatch):
     """End to end: dailies -> summary -> self-contained HTML."""
     monkeypatch.setenv("NOUGEN_MACHINE", "phoebus")
