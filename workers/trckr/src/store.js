@@ -95,10 +95,10 @@ export function createStore(db) {
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
 
-  const requeueDay = (owner, at) => db.prepare(
+  const requeueDay = (owner, day) => db.prepare(
     "INSERT INTO settings (key, value, created_at) VALUES (?, '', ?) ON CONFLICT(key) DO UPDATE SET created_at = excluded.created_at",
   ).bind(
-    `dedupe_day:${easternDay(at)} ${owner}`, new Date().toISOString());
+    `dedupe_day:${day} ${owner}`, new Date().toISOString());
 
   return {
     // Which of the tables this code needs are missing from the database. A code-only deploy
@@ -235,7 +235,7 @@ export function createStore(db) {
       );
       // A row that leaves its day (a corrected time, or folded into another row) changes that day's totals.
       const was = await all('SELECT id, at FROM turns WHERE id IN (?, ?)', id, supersededId);
-      const requeue = was.filter((w) => w.id === supersededId || easternDay(w.at) !== easternDay(t.at)).map((w) => requeueDay(owner, w.at));
+      const requeue = was.filter((w) => w.id === supersededId || easternDay(w.at) !== easternDay(t.at)).flatMap((w) => [...new Set([-3600000, 0, 3600000].map((ms) => easternDay(new Date(Date.parse(w.at) + ms).toISOString())))].map((day) => requeueDay(owner, day)));
       // One transaction, so a dedupe pass never sees the day queued with the row still on it.
       if (supersededId) await db.batch([db.prepare('DELETE FROM turns WHERE id = ?').bind(supersededId), upsert, ...requeue]);
       else if (requeue.length) await db.batch([upsert, ...requeue]);
@@ -318,7 +318,7 @@ export function createStore(db) {
       const r = await first(
         `SELECT COUNT(*) AS n, COALESCE(SUM(cost_nano), 0) AS nano,
                 COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens), 0) AS tokens
-           FROM turns WHERE owner = ? AND ${lane ? 'lane = ?' : COUNTS} AND ${IS_DAILY} AND (${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')})`, owner, ...(lane ? [lane] : []), ...parts.flat());
+           FROM turns WHERE owner = ? AND ${lane ? 'lane = ?' : COUNTS}${session_id ? ' AND session_id = ?' : ''} AND ${IS_DAILY} AND (${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')})`, owner, ...(lane ? [lane] : []), ...(session_id ? [session_id] : []), ...parts.flat());
       return { rows: r.n, tokens: r.tokens, cost_usd: r.nano / 1e9 };
     },
 
@@ -422,7 +422,7 @@ export function createStore(db) {
     },
     async dedupeRows(owner, since, until) {
       return all(
-        `SELECT id, lane, session_id, request_id, provider, model, status, cost_nano, duplicate_of, input_tokens, output_tokens, cache_read_tokens,
+        `SELECT id, at, lane, session_id, request_id, provider, model, status, cost_nano, duplicate_of, input_tokens, output_tokens, cache_read_tokens,
                 cache_write_5m_tokens + cache_write_1h_tokens AS cache_write,
                 input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens AS tokens
            FROM turns WHERE owner = ? AND at >= ? AND at < ?`, owner, since, until);

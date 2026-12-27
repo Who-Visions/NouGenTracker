@@ -308,3 +308,35 @@ test('a session whose rows are all repeats answers instead of failing', async ()
   assert.equal(out.turns.length, 1);
   assert.match(out.text, /live:blade1tb/);
 });
+
+test('one request filed either side of Eastern midnight counts once, whichever row lands first', async () => {
+  const before = { lane: 'phoebus-claude-code', at: '2026-11-01T03:59:59Z' };     // 11:59:59 PM EDT Oct 31
+  const after = { lane: 'phoebus', at: '2026-11-01T04:00:01Z' };                  // 12:00:01 AM EDT Nov 1
+  for (const [one, two] of [[before, after], [after, before]]) {
+    const { d1, store } = setup();
+    put(d1, { ...one, request_id: 'mid' });
+    await dedupe(store);
+    assert.equal(await total(store), 1);
+    put(d1, { ...two, request_id: 'mid', received_at: '2026-12-27T12:00:00Z' });
+    await dedupe(store);
+    assert.equal(await total(store), 1);
+    assert.equal((await dedupe(store, { now: () => new Date('2026-12-27T14:00:00Z') })).changed, 0);
+  }
+});
+
+test('a neighbouring day\'s last hour is not weighed against this day\'s daily', async () => {
+  const { d1, store } = setup();
+  put(d1, { at: '2026-12-05T04:30:00Z' });                                        // 11:30 PM on Dec 4
+  put(d1); daily(d1, { input_tokens: 200, cost_nano: 2e9 });
+  await dedupe(store);
+  assert.equal(await total(store), 3);                                             // Dec 4 live $1, Dec 5 daily $2
+});
+
+test('an untimed daily belongs to the session asked for, with or without a lane', async () => {
+  const { d1, store } = setup();
+  daily(d1, { session_id: 'other', cost_nano: 9e9 });
+  await dedupe(store);
+  const q = { lane: 'blade1tb-dailies-backfill', since: '2026-12-05T10:00:00Z', until: '2026-12-05T13:00:00Z' };
+  assert.equal((await store.untimedDailies(OWNER, { ...q, session_id: 'absent' })).rows, 0);
+  assert.equal((await store.untimedDailies(OWNER, { ...q, session_id: 'other' })).cost_usd, 9);
+});

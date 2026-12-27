@@ -15,6 +15,9 @@ export const LIVE_COVERS = 0.99;
 export const MAX_DAYS = 25;
 // Rows can land a little after their received_at was stamped, so each pass looks back this far.
 const OVERLAP_MS = 15 * 60000;
+// Two copies of one request can land either side of midnight, so a day is matched against this much of
+// its neighbours.
+export const EDGE_MS = 3600000;
 
 export function laneMachine(lane, extra = {}) {
   if (extra[lane]) return extra[lane];
@@ -55,8 +58,9 @@ const groupBy = (rows, key) => {
   return out;
 };
 
-// One owner's rows for one Eastern day in, Map(row id -> duplicate_of) out.
-export function markDuplicates(rows, extraLanes = {}) {
+// One owner's rows for one Eastern day in, Map(row id -> duplicate_of) out. Rows for which inDay is false
+// are the neighbours' edges: they can be a copy's other half, but are not weighed against the daily.
+export function markDuplicates(rows, extraLanes = {}, inDay = () => true) {
   const marks = new Map();
   const left = () => rows.filter((r) => !isRollup(r) && !marks.has(r.id));
   const machine = (r) => laneMachine(r.lane, extraLanes);
@@ -82,7 +86,7 @@ export function markDuplicates(rows, extraLanes = {}) {
   // Live turns against the daily, model by model: each model counts from the side that holds more of it.
   // Antigravity is weighed whole and always from the daily: its live turns are local estimates of part
   // of the day, and the two name the same models too differently to match.
-  const sided = left().map((r) => ({ r, name: dailyMachine(r.lane) || machine(r), isDaily: !!dailyMachine(r.lane) })).filter((x) => x.name);
+  const sided = left().filter(inDay).map((r) => ({ r, name: dailyMachine(r.lane) || machine(r), isDaily: !!dailyMachine(r.lane) })).filter((x) => x.name);
   for (const side of groupBy(sided, (x) => JSON.stringify([x.name, family(x.r)])).values()) {
     const whole = family(side[0].r) === 'antigravity';
     const names = [...new Set(side.map((x) => plain(x.r.model)))].sort((a, b) => a.length - b.length);
@@ -102,7 +106,10 @@ export async function dedupeTurns(store, { now = () => new Date(), maxDays = MAX
   const at = now();
   const state = (await store.dedupeState()) || { through: '', pending: [] };
   const todo = new Set(state.pending);
-  for (const r of await store.hoursReceivedSince(state.through)) todo.add(`${easternDay(new Date(`${r.hour}:00:00Z`))} ${r.owner}`);
+  for (const r of await store.hoursReceivedSince(state.through)) {
+    const hour = Date.parse(`${r.hour}:00:00Z`);
+    for (const t of [hour - EDGE_MS, hour + 3600000 + EDGE_MS - 1]) todo.add(`${easternDay(new Date(t))} ${r.owner}`);
+  }
   // Days a row moved away from: nothing left there carries a new received_at.
   const requeued = await store.requeuedDays();
   for (const r of requeued) todo.add(r.item);
@@ -111,9 +118,11 @@ export async function dedupeTurns(store, { now = () => new Date(), maxDays = MAX
   for (const item of queue.slice(0, maxDays)) {
     const day = item.slice(0, 10);
     const owner = item.slice(11);
-    const rows = await store.dedupeRows(owner, easternMidnightIso(day), easternMidnightIso(addDays(day, 1)));
-    const marks = markDuplicates(rows, extraLanes);
-    const updates = groupBy(rows.filter((r) => (marks.get(r.id) || null) !== r.duplicate_of), (r) => marks.get(r.id) || '');
+    const [from, to] = [day, addDays(day, 1)].map((d) => Date.parse(easternMidnightIso(d)));
+    const rows = await store.dedupeRows(owner, new Date(from - EDGE_MS).toISOString(), new Date(to + EDGE_MS).toISOString());
+    const inDay = (r) => Date.parse(r.at) >= from && Date.parse(r.at) < to;
+    const marks = markDuplicates(rows, extraLanes, inDay);
+    const updates = groupBy(rows.filter((r) => inDay(r) && (marks.get(r.id) || null) !== r.duplicate_of), (r) => marks.get(r.id) || '');
     for (const [mark, list] of updates) {
       await store.markDuplicateOf(list.map((r) => r.id), mark || null);
       changed += list.length;
