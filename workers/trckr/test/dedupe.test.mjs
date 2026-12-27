@@ -149,7 +149,7 @@ test('lane names map to machines, and the map can be extended', () => {
 
 test('two real turns that happen to match in size both count', async () => {
   const { d1, store } = setup();
-  put(d1, { lane: 'lane-a', session_id: 'moved' }); put(d1, { lane: 'lane-b', session_id: 'moved' });
+  put(d1, { lane: 'lane-a', session_id: 'moved', request_id: 'moved:turn:1' }); put(d1, { lane: 'lane-b', session_id: 'moved', request_id: 'moved:turn:2' });
   await dedupe(store);
   assert.equal(await total(store), 2);
   assert.equal((await store.sessionSpend(OWNER, 'moved')).spent_nano, 2e9);
@@ -168,12 +168,21 @@ test('a turn corrected to another day frees the daily it covered', async () => {
   const { d1, store } = setup();
   const turn = (at) => store.recordTurn(OWNER, { lane: 'blade1tb-claude-code', session_id: 's1', request_id: 'moves' }, {
     turn: { provider: 'anthropic', model: 'claude-opus-5-5', at, input_tokens: 100, output_tokens: 0, cache_read_tokens: 0, cache_write_5m_tokens: 0, cache_write_1h_tokens: 0, reasoning_tokens: 0 }, status: 'priced', cost_nano: 1e9 });
-  const later = () => new Date(Date.now() + 3600000);
+  const now = () => new Date();
   await turn('2026-12-05T15:00:00Z'); daily(d1, { cost_nano: 2e9 });
-  await dedupe(store, { now: later });
-  assert.equal(await total(store), 1);
+  daily(d1, { at: '2026-12-06T12:00:00Z', cost_nano: 4e9 });
+  await dedupe(store, { now });
+  assert.equal(await total(store), 5);                     // Dec 5 live $1, Dec 6 daily $4
   await turn('2026-12-06T15:00:00Z');
-  await dedupe(store, { now: later });
-  assert.equal(await total(store), 3);
+  await dedupe(store, { now });
+  assert.equal(await total(store), 3);                     // Dec 5 daily $2, Dec 6 live $1
   assert.deepEqual(await store.requeuedDays(), []);
+});
+
+test('a model only the live turns saw still counts when the daily wins', async () => {
+  const { d1, store } = setup();
+  put(d1, { model: 'claude-haiku-5-5' }); put(d1);
+  daily(d1, { input_tokens: 1000, cost_nano: 9e9 });
+  await dedupe(store);
+  assert.equal(await total(store), 10);
 });

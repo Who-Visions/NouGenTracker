@@ -69,8 +69,8 @@ export function markDuplicates(rows, extraLanes = {}) {
   const own = (r) => (r.lane.endsWith('-claude-code') ? 0 : 1);
   keepFirst(groupBy(left(), (r) => (machine(r) ? JSON.stringify([machine(r), r.request_id, baseModel(r.model)]) : null)), (a, b) => b.tokens - a.tokens || own(a) - own(b));
   // The same session total under two lanes, equal to the last token: keep the more specific name.
-  // A session total names its session in its request id; two turns that merely match in size do not.
-  keepFirst(groupBy(left(), (r) => (r.session_id && r.tokens && String(r.request_id).includes(r.session_id) && !dailyMachine(r.lane) && !machine(r)
+  // A session total's request id ends with its session id; two turns that merely match in size do not.
+  keepFirst(groupBy(left(), (r) => (r.session_id && r.tokens && String(r.request_id).endsWith(r.session_id) && !dailyMachine(r.lane) && !machine(r)
     ? JSON.stringify([r.session_id, baseModel(r.model), r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write, r.cost_nano]) : null)), (a, b) => b.lane.length - a.lane.length);
   // Live turns against the daily for the same machine and counter.
   const live = groupBy(left(), (r) => (!dailyMachine(r.lane) && machine(r) ? JSON.stringify([machine(r), family(r)]) : null));
@@ -81,9 +81,12 @@ export function markDuplicates(rows, extraLanes = {}) {
     const [name, fam] = JSON.parse(k);
     // Live Antigravity turns are local estimates of part of the day; its daily is the fuller count.
     const liveWins = fam !== 'antigravity' && sum(l) >= LIVE_COVERS * sum(d);
-    // A model the live turns never saw is missing from them, not repeated: its daily row still counts.
-    const seen = liveWins ? [...new Set(l.map((r) => plain(r.model)))] : [];
-    for (const r of liveWins ? d.filter((x) => seen.some((m) => sameModel(m, plain(x.model)))) : l) marks.set(r.id, `${liveWins ? 'live' : 'daily'}:${name}`);
+    const [kept, dropped] = liveWins ? [l, d] : [d, l];
+    // A model the kept side never saw is missing from it, not repeated, so it still counts. Antigravity
+    // is all or nothing: its live lane and its daily name the same models too differently to match.
+    const seen = [...new Set(kept.map((r) => plain(r.model)))];
+    const repeated = (r) => fam === 'antigravity' || seen.some((m) => sameModel(m, plain(r.model)));
+    for (const r of dropped.filter(repeated)) marks.set(r.id, `${liveWins ? 'live' : 'daily'}:${name}`);
   }
   return marks;
 }

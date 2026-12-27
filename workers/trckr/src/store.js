@@ -66,8 +66,9 @@ export function createStore(db) {
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
 
-  const requeueDay = (owner, at) => run(
+  const requeueDay = (owner, at) => db.prepare(
     "INSERT INTO settings (key, value, created_at) VALUES (?, '', ?) ON CONFLICT(key) DO UPDATE SET created_at = excluded.created_at",
+  ).bind(
     `dedupe_day:${easternDay(at)} ${owner}`, new Date().toISOString());
 
   return {
@@ -205,8 +206,10 @@ export function createStore(db) {
       );
       // A row that leaves its day (a corrected time, or folded into another row) changes that day's totals.
       const was = await all('SELECT id, at FROM turns WHERE id IN (?, ?)', id, supersededId);
-      for (const w of was) if (w.id === supersededId || easternDay(w.at) !== easternDay(t.at)) await requeueDay(owner, w.at);
-      if (supersededId) await db.batch([db.prepare('DELETE FROM turns WHERE id = ?').bind(supersededId), upsert]);
+      const requeue = was.filter((w) => w.id === supersededId || easternDay(w.at) !== easternDay(t.at)).map((w) => requeueDay(owner, w.at));
+      // One transaction, so a dedupe pass never sees the day queued with the row still on it.
+      if (supersededId) await db.batch([db.prepare('DELETE FROM turns WHERE id = ?').bind(supersededId), upsert, ...requeue]);
+      else if (requeue.length) await db.batch([upsert, ...requeue]);
       else await upsert.run();
       const row = await first('SELECT * FROM turns WHERE id = ?', id);
       const out = { id, request_id: rowRequestId, accounting: row?.accounting || accounting, receipt_id: row?.receipt_id || receipt };
