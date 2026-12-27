@@ -340,3 +340,35 @@ test('an untimed daily belongs to the session asked for, with or without a lane'
   assert.equal((await store.untimedDailies(OWNER, { ...q, session_id: 'absent' })).rows, 0);
   assert.equal((await store.untimedDailies(OWNER, { ...q, session_id: 'other' })).cost_usd, 9);
 });
+
+const muse = (d1, runtime, day, o = {}) => put(d1, {
+  provider: 'meta', model: 'muse-spark', lane: `${runtime}-dailies-backfill`, session_id: `dailies:${runtime}:${day}`,
+  request_id: `dailies:${runtime}:${day}:muse-spark`, at: `${day}T12:00:00.000Z`, accounting: 'estimated', ...o,
+});
+
+test('the htch-runtime copies of meta-app days stay marked, even after meta-app recounts', async () => {
+  const { d1, store } = setup();
+  for (const day of ['2026-11-19', '2026-11-25', '2026-11-30']) {
+    muse(d1, 'htch-runtime', day, { cost_nano: 5e9 });
+    muse(d1, 'meta-app', day, { model: 'muse-spark-1.3', input_tokens: 130 });
+  }
+  await dedupe(store);
+  assert.equal(await total(store), 3);
+  muse(d1, 'meta-app', '2026-11-25', { request_id: 'late', input_tokens: 7, received_at: '2026-12-27T11:59:00Z' });
+  await dedupe(store);
+  assert.equal(await total(store), 4);
+});
+
+test('htch-runtime days that are not copies, or have nothing to stand in for them, still count', async () => {
+  const { d1, store } = setup();
+  for (const day of ['2026-11-18', '2026-12-01', '2026-12-08']) {
+    muse(d1, 'htch-runtime', day);
+    muse(d1, 'meta-app', day);
+  }
+  muse(d1, 'htch-runtime', '2026-11-20');
+  muse(d1, 'meta-app', '2026-11-20', { input_tokens: 0, cost_nano: 0 });
+  muse(d1, 'htch-runtime', '2026-11-22');
+  muse(d1, 'meta-app', '2026-11-22', { provider: 'openai', model: 'gpt-5.5' });
+  await dedupe(store);
+  assert.equal(await total(store), 9);
+});
