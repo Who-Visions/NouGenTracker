@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createD1 } from '../dev/d1shim.mjs';
+import { dedupeTurns, laneMachine, markDuplicates } from '../src/dedupe.js';
+import { createStore } from '../src/store.js';
+import { sessionTotal } from './dedupe.helpers.mjs';
+
+const OWNER = 'nougen';
+let seq = 0;
+// One row straight into turns: these tests are about which rows count, not about pricing.
+function put(d1, o = {}) {
+  const r = {
+    id: `row${++seq}`, owner: OWNER, lane: 'blade1tb-claude-code', session_id: 's1', request_id: `req${seq}`, client: 'claude-code',
+    provider: 'anthropic', model: 'claude-opus-5-5', at: '2026-12-05T15:00:00Z', input_tokens: 100, output_tokens: 0, cache_read_tokens: 0,
+    status: 'priced', cost_nano: 1e9, received_at: '2026-12-05T15:00:01Z', accounting: 'verified', ...o,
+  };
+  const k = Object.keys(r);
+  d1._db.prepare(`INSERT INTO turns (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')})`).run(...k.map((x) => r[x]));
+  return r.id;
+}
+const daily = (d1, o = {}) => put(d1, { lane: 'blade1tb-dailies-backfill', session_id: 'dailies:blade1tb:2026-12-05', client: 'dailies-backfill-est', at: '2026-12-05T12:00:00Z', accounting: 'estimated', ...o });
+const setup = () => { const d1 = createD1(); return { d1, store: createStore(d1) }; };
+const total = async (store, q = {}) => (await store.usage(OWNER, { group_by: 'model', ...q })).reduce((s, r) => s + r.cost_usd, 0);
+const NOW = () => new Date('2026-12-27T12:00:00Z');
+const dedupe = (store, o = {}) => dedupeTurns(store, { now: NOW, ...o });
+
+test('a day held as live turns and as a backfilled daily counts once, from the live turns', async () => {
+  const { d1, store } = setup();
+  put(d1); put(d1); daily(d1, { input_tokens: 200, cost_nano: 2e9 });
+  assert.equal(await total(store), 4);                     // the bug: both copies
+  await dedupe(store);
+  assert.equal(await total(store), 2);
+  assert.deepEqual((await store.usage(OWNER, { group_by: 'lane' })).map((r) => r.key), ['blade1tb-claude-code']);
+});
+
+test('a daily fuller than the live turns wins, and flips back when the live turns catch up', async () => {
+  const { d1, store } = setup();
+  put(d1); daily(d1, { input_tokens: 300, cost_nano: 3e9 });
+  await dedupe(store);
+  assert.equal(await total(store), 3);
+  put(d1, { input_tokens: 200, cost_nano: 2e9, received_at: '2026-12-27T12:00:30Z' });
+  await dedupe(store, { now: () => new Date('2026-12-27T12:05:00Z') });
+  assert.equal(await total(store), 3);
+  assert.deepEqual((await store.usage(OWNER, { group_by: 'lane' })).map((r) => r.key), ['blade1tb-claude-code']);
+});
+
+test('only the same machine, Eastern day and provider overlap', async () => {
+  const { d1, store } = setup();
+  put(d1);
+  daily(d1, { provider: 'openai', model: 'gpt-5.5' });
+  daily(d1, { lane: 'whoart-dailies-backfill' });
+  daily(d1, { at: '2026-12-06T12:00:00Z' });
+  put(d1, { lane: 'some-campaign' });                      // not a machine's own lane
+  await dedupe(store);
+  assert.equal(await total(store), 5);
+});
+
+test('days split at Eastern midnight, not UTC', async () => {
+  const { d1, store } = setup();
+  put(d1, { at: '2026-12-06T03:00:00Z' });                 // 10 PM Dec 5 in New York
+  daily(d1);
+  await dedupe(store);
+  assert.equal(await total(store), 1);
+});
+
+test('one request under two lane names of one machine counts once', async () => {
+  const { d1, store } = setup();
+  put(d1, { lane: 'phoebus', request_id: 'msg_1' });
+  put(d1, { lane: 'phoebus-claude-code', request_id: 'msg_1' });
+  put(d1, { lane: 'whoart-claude-code', request_id: 'msg_1' }); // another machine is another request
+  await dedupe(store);
+  const lanes = (await store.usage(OWNER, { group_by: 'lane' })).map((r) => r.key).sort();
+  assert.deepEqual(lanes, ['phoebus-claude-code', 'whoart-claude-code']);
+});
+
+test('one session total under two lanes counts once; differing rows both count', async () => {
+  const { d1, store } = setup();
+  const s = { session_id: 'session_x', input_tokens: 5000 };
+  put(d1, { ...s, lane: 'duet-cloud', model: 'claude-opus-5-5[1m]' }); put(d1, { ...s, lane: 'duet-cloud-thread' });
+  put(d1, { ...s, lane: 'duet-heartbeat', input_tokens: 5001 });
+  await dedupe(store);
+  assert.deepEqual((await store.usage(OWNER, { group_by: 'lane' })).map((r) => r.key).sort(), ['duet-cloud-thread', 'duet-heartbeat']);
+});
+
+test('the Xoah daily and its live lane count once', async () => {
+  const { d1, store } = setup();
+  const m = { provider: 'meta', model: 'muse-spark-1.3' };
+  put(d1, { ...m, lane: 'xoah', input_tokens: 10 }); put(d1, { ...m, lane: 'xoah-muse', input_tokens: 100, cost_nano: 3e9 });
+  await dedupe(store);
+  assert.equal(await total(store), 3);
+});
+
+test('Antigravity days come from the daily, including its Claude and GPT models', () => {
+  const row = (id, o) => ({ id, session_id: id, request_id: id, provider: 'google', model: 'gemini-3-pro', tokens: 100, cost_nano: 1, ...o });
+  const marks = markDuplicates([
+    row('live', { lane: 'antigravity', tokens: 500 }),
+    row('d1', { lane: 'blade1tb-dailies-backfill' }),
+    row('cc', { lane: 'blade1tb-claude-code', provider: 'anthropic', model: 'claude-opus-5-5' }),
+    row('d2', { lane: 'blade1tb-dailies-backfill', provider: 'anthropic', model: 'Claude Opus 4.6 (Thinking)', tokens: 900 }),
+  ]);
+  assert.deepEqual([...marks], [['live', 'daily:blade1tb']]);
+});
+
+test('every row stays: no row is deleted, and a session keeps its own spend', async () => {
+  const { d1, store } = setup();
+  put(d1); daily(d1, { input_tokens: 900, cost_nano: 9e9 });
+  await dedupe(store);
+  assert.equal(d1._db.prepare('SELECT COUNT(*) AS n FROM turns').get().n, 2);
+  assert.equal(await total(store), 9);
+  assert.equal(await sessionTotal(store, OWNER, 's1'), 1); // the daily won the day, the session still spent $1
+  assert.equal((await store.sessionSpend(OWNER, 's1')).spent_nano, 1e9);
+  assert.equal((await store.duplicates(OWNER)).cost_usd, 1);
+});
+
+test('a session filed twice does not double its budget', async () => {
+  const { d1, store } = setup();
+  for (const lane of ['duet-cloud', 'duet-cloud-thread']) put(d1, { lane, session_id: 'session_y' });
+  await dedupe(store);
+  assert.equal((await store.sessionSpend(OWNER, 'session_y')).spent_nano, 1e9);
+});
+
+test('works through a backlog a few days per run, then only touches days that changed', async () => {
+  const { d1, store } = setup();
+  for (const d of ['03', '04', '05']) { put(d1, { at: `2026-12-${d}T15:00:00Z` }); daily(d1, { at: `2026-12-${d}T12:00:00Z` }); }
+  assert.deepEqual(await dedupe(store, { maxDays: 2 }), { days: 2, changed: 2, pending: 1 });
+  assert.deepEqual(await dedupe(store, { maxDays: 2 }), { days: 1, changed: 1, pending: 0 });
+  assert.deepEqual(await dedupe(store), { days: 0, changed: 0, pending: 0 });
+  assert.equal(await total(store), 3);
+});
+
+test('rollups and other tenants are left alone', async () => {
+  const { d1, store } = setup();
+  put(d1, { status: 'session_rollup', request_id: 'rollup:s9', session_id: 's9' });
+  daily(d1);
+  put(d1, { owner: 'u_other', lane: 'blade1tb-claude-code' });
+  await dedupe(store);
+  assert.equal(await total(store), 2);
+  assert.equal((await store.usage('u_other')).length, 1);
+});
+
+test('lane names map to machines, and the map can be extended', () => {
+  assert.equal(laneMachine('kushboygroups-mac-mini-claude-code'), 'phoebus');
+  assert.equal(laneMachine('phoebus-sonnet-3'), 'phoebus');
+  assert.equal(laneMachine('phoebus-bench'), null);
+  assert.equal(laneMachine('newbox-claude-code'), 'newbox');
+  assert.equal(laneMachine('odd-lane', { 'odd-lane': 'newbox' }), 'newbox');
+});

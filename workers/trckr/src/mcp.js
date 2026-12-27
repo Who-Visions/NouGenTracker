@@ -360,14 +360,16 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
       const group_by = a.group_by || 'model';
       const since = sinceFrom(a, 7);
       const rows = await store.usage(tenant, { group_by, since, until: a.until, lane: a.lane, session_id: a.session_id });
+      const left_out = await store.duplicates(tenant, { since, until: a.until, lane: a.lane, session_id: a.session_id });
       const SUMS = ['cost_usd', 'actual_cost_usd', 'shadow_cost_usd', 'billed_cost_usd', 'estimated_cost_usd', 'estimated_low_usd', 'estimated_high_usd', 'estimated_turns', 'reconciled_turns', 'unknown_turns'];
       const total = rows.reduce((s, x) => {
         for (const f of SUMS) s[f] += x[f] ?? (f === 'actual_cost_usd' ? x.cost_usd : 0);
         return { ...s, turns: s.turns + x.turns, tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd };
       }, { turns: 0, tokens: 0, saved: 0, ...Object.fromEntries(SUMS.map((f) => [f, 0])) });
       const lines = [`${total.turns} turns, ${usd(Math.round(total.cost_usd * 1e9) / 1e9)}${estText(total)}, ${n(total.tokens)} tokens since ${since ? eastern(since) : 'the start'}. Cache saved ${usd(total.saved)}.`];
+      if (left_out.turns) lines.push(`Counted once: ${n(left_out.turns)} repeated rows (${usd(left_out.cost_usd)}, ${n(left_out.tokens)} tokens) are left out.`);
       for (const x of rows.slice(0, 40)) lines.push(`  ${x.key}: ${usd(x.cost_usd)}${estText(x)}, ${x.turns} turns, ${n(x.total_tokens)} tokens, hit ${x.cache_hit_rate === null ? 'n/a' : `${(x.cache_hit_rate * 100).toFixed(1)}%`}${x.unpriced ? `, ${x.unpriced} unpriced` : ''}${x.local ? `, ${x.local} local` : ''}`);
-      return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, totals: total, rows });
+      return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, totals: total, left_out, rows });
     },
 
     async trckr_pools() {

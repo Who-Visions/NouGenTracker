@@ -83,3 +83,16 @@ python3 hooks/trckr_watch.py status
 ## Claude Code hook
 
 `hooks/trckr_stop_hook.py` (stdlib only) runs on Stop, reads new turns from the session transcript (one per `requestId`, with 5m and 1h cache writes split), and posts them. Needs `TRCKR_INGEST_KEY`; optional `TRCKR_LANE`, `TRCKR_URL`. It never blocks the session.
+
+## Usage counts once
+
+The same usage can arrive as live turns, as a backfilled daily (`<machine>-dailies-backfill`), or under two
+lane names. Every 5 minutes `src/dedupe.js` looks at the days that changed and marks the extra copies in
+`turns.duplicate_of`. Totals skip marked rows; nothing is deleted, and a mark flips when fuller data arrives.
+
+- Live turns win a machine, day and provider once they hold 99% of the daily's tokens. Antigravity uses the daily.
+- A session's own spend and its budget leave out copies only.
+- `trckr_usage` says how much it left out (`left_out`).
+- A lane that carries a machine's own usage but is not named `<machine>-claude-code`, `-codex` or `-agy` goes in
+  the `TRCKR_LANE_MACHINES` variable, as JSON: `{"lane":"machine"}`.
+- To undo: `UPDATE turns SET duplicate_of = NULL`, and take the pass out of `scheduled()`.

@@ -7,6 +7,7 @@ import { estimateMuseCache } from './museCache.js';
 import { accountingMeta } from './accounting.js';
 import { createMcp, TOOLS } from './mcp.js';
 import { fleetHistory, tenantHistory } from './history.js';
+import { dedupeTurns } from './dedupe.js';
 import { createBudgets, budgetText } from './budget.js';
 import { MAX_RECEIPTS, normalizeReceipt } from './builtburned.js';
 import { boardView, connectView, startView } from './pages.js';
@@ -296,6 +297,8 @@ export function makeApp(env, deps = {}) {
     return json(404, { error: 'not_found' });
   }
 
+  // Extra lanes that carry a machine's own usage, e.g. {"new-lane":"blade1tb"} (see dedupe.js).
+  const dedupe = () => dedupeTurns(store, { extraLanes: env.TRCKR_LANE_MACHINES ? JSON.parse(env.TRCKR_LANE_MACHINES) : {} });
   // Two crons: prices every 30 minutes, the model-free budget watcher every 5. No cron given (tests) runs both.
   async function scheduled(cron) {
     // Only the fleet's own budgets page the fleet's alert hook, whether or not sign-up is open now:
@@ -303,11 +306,14 @@ export function makeApp(env, deps = {}) {
     const watch = () => budgets.watch({ alertOwner: tenant, alertUrl: env.TRCKR_ALERT_URL, alertToken: env.TRCKR_ALERT_TOKEN, fetchImpl: deps.alertFetch || deps.fetchImpl || ((...a) => globalThis.fetch(...a)) });
     if (cron === '*/5 * * * *') {
       await repriceUnpriced(store);
-      return watch();
+      const watched = await watch();
+      await dedupe();
+      return watched;
     }
     const prices = await refreshAll(store, { fetchImpl: deps.fetchImpl });
     await repriceUnpriced(store);
     await watch();
+    if (!cron) await dedupe();
     return prices;
   }
 

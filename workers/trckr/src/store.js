@@ -56,6 +56,11 @@ function retainedView(r) {
   };
 }
 
+// Rows that count (src/dedupe.js marks the rest). A session's own spend leaves out copies only: its
+// turns are still its spend on a day where a fuller daily carries the totals.
+const COUNTS = 'duplicate_of IS NULL';
+const COUNTS_IN_SESSION = "(duplicate_of IS NULL OR duplicate_of LIKE 'daily:%')";
+
 export function createStore(db) {
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
@@ -249,12 +254,28 @@ export function createStore(db) {
       }));
     },
 
-    // Totals grouped by model | provider | lane | session | client | day (Eastern).
-    async usage(owner, { group_by = 'model', since, until, session_id, lane } = {}) {
+    // What totals leave out as already counted, for the same filters as usage().
+    async duplicates(owner, { since, until, session_id, lane } = {}) {
+      const where = ['owner = ?', session_id ? `NOT ${COUNTS_IN_SESSION}` : 'duplicate_of IS NOT NULL'];
+      const args = [owner];
+      if (since) where.push('at >= ?'), args.push(since);
+      if (until) where.push('at < ?'), args.push(until);
+      if (session_id) where.push('session_id = ?'), args.push(session_id);
+      if (lane) where.push('lane = ?'), args.push(lane);
+      const r = await first(
+        `SELECT COUNT(*) AS turns, COALESCE(SUM(cost_nano), 0) AS nano,
+                COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens), 0) AS tokens
+           FROM turns WHERE ${where.join(' AND ')}`, ...args);
+      return { turns: r.turns, tokens: r.tokens, cost_usd: r.nano / 1e9 };
+    },
+
+    // Totals grouped by model | provider | lane | session | client | day (Eastern). Usage held more
+    // than once counts once; per_session keeps each session's own turns (always so for one session).
+    async usage(owner, { group_by = 'model', since, until, session_id, lane, per_session = !!session_id } = {}) {
       const byDay = group_by === 'day';
       const key = byDay ? GROUPS.hour : GROUPS[group_by];
       if (!key) throw new Error(`group_by must be one of ${[...Object.keys(GROUPS).filter((g) => g !== 'hour'), 'day'].join(', ')}`);
-      const where = ['owner = ?'];
+      const where = ['owner = ?', per_session ? COUNTS_IN_SESSION : COUNTS];
       const args = [owner];
       if (since) where.push('at >= ?'), args.push(since);
       if (until) where.push('at < ?'), args.push(until);
@@ -325,6 +346,32 @@ export function createStore(db) {
       return out;
     },
 
+    // Storage for src/dedupe.js.
+    async dedupeState() {
+      const r = await first("SELECT value FROM settings WHERE key = 'dedupe_state'");
+      return r ? JSON.parse(r.value) : null;
+    },
+    async saveDedupeState(state) {
+      await run(
+        "INSERT INTO settings (key, value, created_at) VALUES ('dedupe_state', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        JSON.stringify(state), new Date().toISOString());
+    },
+    async hoursReceivedSince(received_at) {
+      return all('SELECT DISTINCT owner, substr(at, 1, 13) AS hour FROM turns WHERE received_at > ?', received_at);
+    },
+    async dedupeRows(owner, since, until) {
+      return all(
+        `SELECT id, lane, session_id, request_id, provider, model, status, cost_nano, duplicate_of, input_tokens, output_tokens, cache_read_tokens,
+                cache_write_5m_tokens + cache_write_1h_tokens AS cache_write,
+                input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens AS tokens
+           FROM turns WHERE owner = ? AND at >= ? AND at < ?`, owner, since, until);
+    },
+    async markDuplicateOf(ids, mark) {
+      for (let i = 0; i < ids.length; i += 1000) {
+        await run('UPDATE turns SET duplicate_of = ? WHERE id IN (SELECT value FROM json_each(?))', mark, JSON.stringify(ids.slice(i, i + 1000)));
+      }
+    },
+
     // The OAuth signing secret, minted once into D1 when the Worker has none set.
     // INSERT OR IGNORE then re-read, so two cold starts racing agree on one value.
     async signingSecret() {
@@ -352,7 +399,7 @@ export function createStore(db) {
                 COUNT(*) AS turns, MAX(at) AS last_at
            FROM (SELECT cost_nano, cost_low_nano, cost_high_nano, at, (status = 'session_rollup' OR request_id LIKE 'rollup:%') AS r,
                         (accounting = 'estimated' AND status != 'shadow') AS e
-                   FROM turns WHERE owner = ? AND session_id = ?)`,
+                   FROM turns WHERE owner = ? AND session_id = ? AND ${COUNTS_IN_SESSION})`,
         owner, session_id,
       );
       const n = (k) => Number(row?.[k] || 0);
