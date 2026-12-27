@@ -92,8 +92,11 @@ lane names. Every 5 minutes `src/dedupe.js` looks at the days that changed and m
 
 - Each model of a machine's day counts from the live turns once they hold 99% of the daily's tokens for it, else
   from the daily. Antigravity always uses the daily.
-- A session's own spend and its budget leave out copies only.
-- `trckr_usage` says how much it left out (`left_out`).
+- A mark is about a whole day of every lane, so narrower questions count differently. One lane counts everything
+  it recorded. Part of a day counts live turns, since a daily has no time of day. A session and its budget leave
+  out only copies the session holds itself.
+- `trckr_usage` says what it left out (`left_out`), what the all-lane total counts under another lane
+  (`counted_elsewhere`), and which dailies a part day could not use (`untimed`).
 - A lane that carries a machine's own usage but is not named `<machine>-claude-code`, `-codex` or `-agy` goes in
   the `TRCKR_LANE_MACHINES` variable, as JSON: `{"lane":"machine"}`.
 - To undo: `UPDATE turns SET duplicate_of = NULL`, and take the pass out of `scheduled()`.

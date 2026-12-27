@@ -63,7 +63,13 @@ export function markDuplicates(rows, extraLanes = {}) {
   const keepFirst = (groups, order) => {
     for (const g of groups.values()) {
       const [keep, ...rest] = g.sort((a, b) => order(a, b) || (a.lane < b.lane ? -1 : 1));
-      for (const r of rest) if (r.lane !== keep.lane) marks.set(r.id, `copy:${keep.lane}`);
+      // A session whose only copy is this one still spent it: "session:" keeps it in that session's total.
+      const held = new Set([keep.session_id]);
+      for (const r of rest) {
+        if (r.lane === keep.lane) continue;
+        marks.set(r.id, `${held.has(r.session_id) ? 'copy' : 'session'}:${keep.lane}`);
+        held.add(r.session_id);
+      }
     }
   };
   // The same request under two lane names of one machine: keep the fuller row, then the tool's own lane.

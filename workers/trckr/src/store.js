@@ -2,6 +2,7 @@
 // node:sqlite in the D1 API), so the tests exercise the real queries.
 import { nanoToUsd, sha256Hex } from './pricing/core.js';
 import { confidence, impliedAccounting } from './accounting.js';
+import { addDays, easternMidnightIso } from './history.js';
 
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -56,10 +57,38 @@ function retainedView(r) {
   };
 }
 
-// Rows that count (src/dedupe.js marks the rest). A session's own spend leaves out copies only: its
-// turns are still its spend on a day where a fuller daily carries the totals.
+// Rows that count (src/dedupe.js marks the rest) depend on what is asked, because a mark is a verdict
+// on a whole day of every lane.
 const COUNTS = 'duplicate_of IS NULL';
-const COUNTS_IN_SESSION = "(duplicate_of IS NULL OR duplicate_of LIKE 'daily:%')";
+// A session's own spend leaves out only copies it holds itself.
+const COUNTS_IN_SESSION = "(duplicate_of IS NULL OR duplicate_of LIKE 'daily:%' OR duplicate_of LIKE 'session:%')";
+// Part of a day counts live turns: a daily is one row for the whole day and has no time of day.
+const IS_DAILY = "(lane LIKE '%-dailies-backfill' OR lane = 'xoah-muse')";
+const COUNTS_IN_PART_DAY = `((duplicate_of IS NULL OR duplicate_of LIKE 'daily:%') AND NOT ${IS_DAILY})`;
+
+// The Eastern days a window covers only in part, as [start, end) instants. A window with no end, or one
+// ending in the future, covers today as far as it has gone.
+export function partDays(since, until, now = new Date()) {
+  const days = new Map();
+  const end = until && new Date(until) < now ? until : null;
+  for (const edge of [since, end]) {
+    if (!edge) continue;
+    const day = easternDay(edge);
+    const start = easternMidnightIso(day);
+    if (Date.parse(start) !== Date.parse(edge)) days.set(day, [start, easternMidnightIso(addDays(day, 1))]);
+  }
+  return [...days.values()];
+}
+
+// WHERE text and arguments for the rows that count under one set of usage() filters.
+function counting({ since, until, lane, per_session }) {
+  // One lane is that lane's own record: the other copy of anything it holds is in another lane.
+  if (lane) return ['1 = 1', []];
+  if (per_session) return [COUNTS_IN_SESSION, []];
+  const parts = partDays(since, until);
+  if (!parts.length) return [COUNTS, []];
+  return [`CASE WHEN ${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')} THEN ${COUNTS_IN_PART_DAY} ELSE ${COUNTS} END`, parts.flat()];
+}
 
 export function createStore(db) {
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
@@ -264,10 +293,12 @@ export function createStore(db) {
       }));
     },
 
-    // What totals leave out as already counted, for the same filters as usage().
-    async duplicates(owner, { since, until, session_id, lane } = {}) {
-      const where = ['owner = ?', session_id ? `NOT ${COUNTS_IN_SESSION}` : 'duplicate_of IS NOT NULL'];
-      const args = [owner];
+    // What totals leave out as already counted, for the same filters as usage(). For one lane nothing is
+    // left out; there it is the part of the lane that the all-lane total counts under another lane.
+    async duplicates(owner, { since, until, session_id, lane, per_session = !!session_id } = {}) {
+      const [counts, more] = counting({ since, until, lane, per_session });
+      const where = ['owner = ?', 'duplicate_of IS NOT NULL', ...(lane ? [] : [`NOT ${counts}`])];
+      const args = [owner, ...(lane ? [] : more)];
       if (since) where.push('at >= ?'), args.push(since);
       if (until) where.push('at < ?'), args.push(until);
       if (session_id) where.push('session_id = ?'), args.push(session_id);
@@ -279,14 +310,26 @@ export function createStore(db) {
       return { turns: r.turns, tokens: r.tokens, cost_usd: r.nano / 1e9 };
     },
 
+    // Daily rows that count on whole days but cannot be placed inside the part days of this window.
+    async untimedDailies(owner, { since, until, session_id, lane } = {}) {
+      const parts = lane || session_id ? [] : partDays(since, until);
+      if (!parts.length) return { rows: 0, tokens: 0, cost_usd: 0 };
+      const r = await first(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(cost_nano), 0) AS nano,
+                COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens), 0) AS tokens
+           FROM turns WHERE owner = ? AND ${COUNTS} AND ${IS_DAILY} AND (${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')})`, owner, ...parts.flat());
+      return { rows: r.n, tokens: r.tokens, cost_usd: r.nano / 1e9 };
+    },
+
     // Totals grouped by model | provider | lane | session | client | day (Eastern). Usage held more
     // than once counts once; per_session keeps each session's own turns (always so for one session).
     async usage(owner, { group_by = 'model', since, until, session_id, lane, per_session = !!session_id } = {}) {
       const byDay = group_by === 'day';
       const key = byDay ? GROUPS.hour : GROUPS[group_by];
       if (!key) throw new Error(`group_by must be one of ${[...Object.keys(GROUPS).filter((g) => g !== 'hour'), 'day'].join(', ')}`);
-      const where = ['owner = ?', per_session ? COUNTS_IN_SESSION : COUNTS];
-      const args = [owner];
+      const [counts, more] = counting({ since, until, lane, per_session });
+      const where = ['owner = ?', counts];
+      const args = [owner, ...more];
       if (since) where.push('at >= ?'), args.push(since);
       if (until) where.push('at < ?'), args.push(until);
       if (session_id) where.push('session_id = ?'), args.push(session_id);

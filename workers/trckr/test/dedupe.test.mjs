@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createD1 } from '../dev/d1shim.mjs';
 import { dedupeTurns, laneMachine, markDuplicates } from '../src/dedupe.js';
-import { createStore } from '../src/store.js';
+import { createMcp } from '../src/mcp.js';
+import { createStore, partDays } from '../src/store.js';
 import { makeApp } from '../src/worker.js';
 import { sessionTotal } from './dedupe.helpers.mjs';
 
@@ -22,6 +23,10 @@ function put(d1, o = {}) {
 const daily = (d1, o = {}) => put(d1, { lane: 'blade1tb-dailies-backfill', session_id: 'dailies:blade1tb:2026-12-05', client: 'dailies-backfill-est', at: '2026-12-05T12:00:00Z', accounting: 'estimated', ...o });
 const setup = () => { const d1 = createD1(); return { d1, store: createStore(d1) }; };
 const total = async (store, q = {}) => (await store.usage(OWNER, { group_by: 'model', ...q })).reduce((s, r) => s + r.cost_usd, 0);
+const mcp = (store) => {
+  const m = createMcp({ store, tenant: OWNER });
+  return { call: async (name, args) => { const r = await m.call(name, args); return { text: r.content[0].text, ...r.structuredContent }; } };
+};
 const NOW = () => new Date('2026-12-27T12:00:00Z');
 const dedupe = (store, o = {}) => dedupeTurns(store, { now: NOW, ...o });
 
@@ -209,4 +214,90 @@ test('the cron marks repeats before it checks budgets', async () => {
   await app.scheduled('*/5 * * * *');
   assert.deepEqual(alerts, []);
   assert.equal((await store.getBudget(OWNER, 'session_b')).spent_nano, 6e9);
+});
+
+// Dec 5 from 1 PM to 3 PM Eastern; the daily is stamped at 7 AM.
+const AFTERNOON = { since: '2026-12-05T18:00:00Z', until: '2026-12-05T20:00:00Z' };
+const WHOLE = { since: '2026-12-05T05:00:00Z', until: '2026-12-06T05:00:00Z' };
+
+for (const [winner, tokens, whole] of [['daily', 1000, 9], ['live', 100, 1]]) {
+  test(`part of a day and one lane still show their usage when the ${winner} wins the day`, async () => {
+    const { d1, store } = setup();
+    put(d1, { at: '2026-12-05T19:00:00Z' });
+    daily(d1, { input_tokens: tokens, cost_nano: 9e9 });
+    await dedupe(store);
+    assert.equal(await total(store, WHOLE), whole);
+    assert.equal(await total(store), whole);
+    assert.equal(await total(store, AFTERNOON), 1);
+    assert.equal(await total(store, { since: '2026-12-05T10:00:00Z' }), 1);          // 5 AM on: holds both stamps, counts one
+    assert.equal(await total(store, { until: '2026-12-05T18:00:00Z' }), 0);          // before the turn: nothing timed
+    assert.equal(await total(store, { lane: 'blade1tb-claude-code' }), 1);
+    assert.equal(await total(store, { lane: 'blade1tb-claude-code', ...AFTERNOON }), 1);
+    assert.equal(await total(store, { lane: 'blade1tb-dailies-backfill' }), 9);
+    assert.equal((await store.untimedDailies(OWNER, AFTERNOON)).rows, winner === 'daily' ? 1 : 0);
+    assert.equal((await store.untimedDailies(OWNER, WHOLE)).rows, 0);
+  });
+}
+
+test('a rolling window uses live turns on its first day and whole-day marks after it', async () => {
+  const { d1, store } = setup();
+  for (const day of ['05', '06']) {
+    put(d1, { at: `2026-12-${day}T19:00:00Z` });
+    daily(d1, { at: `2026-12-${day}T12:00:00Z`, input_tokens: 1000, cost_nano: 9e9 });
+  }
+  await dedupe(store);
+  const rows = await store.usage(OWNER, { group_by: 'day', since: '2026-12-05T18:00:00Z' });
+  assert.deepEqual(rows.map((r) => [r.key, r.cost_usd]), [['2026-12-06', 9], ['2026-12-05', 1]]);
+});
+
+test('part days are the edges off Eastern midnight, in winter and summer time', () => {
+  const now = new Date('2026-12-27T12:00:00Z');
+  assert.deepEqual(partDays(WHOLE.since, WHOLE.until, now), []);
+  assert.deepEqual(partDays('2026-07-01T04:00:00Z', '2026-07-02T04:00:00Z', now), []);
+  assert.deepEqual(partDays(undefined, undefined, now), []);
+  assert.deepEqual(partDays(WHOLE.since, '2026-12-28T01:00:00Z', now), []);
+  assert.equal(partDays(AFTERNOON.since, AFTERNOON.until, now).length, 1);
+  assert.equal(partDays(AFTERNOON.since, '2026-12-07T15:00:00Z', now).length, 2);
+});
+
+test('usage says what a lane or a part day leaves to other reports', async () => {
+  const { d1, store } = setup();
+  put(d1, { at: '2026-12-05T19:00:00Z' });
+  daily(d1, { input_tokens: 1000, cost_nano: 9e9 });
+  await dedupe(store);
+  const { call } = mcp(store);
+  const lane = await call('trckr_usage', { lane: 'blade1tb-claude-code', ...WHOLE });
+  assert.equal(lane.totals.cost_usd, 1);
+  assert.equal(lane.left_out.turns, 0);
+  assert.equal(lane.counted_elsewhere.turns, 1);
+  const part = await call('trckr_usage', AFTERNOON);
+  assert.equal(part.totals.cost_usd, 1);
+  assert.equal(part.left_out.turns, 0);
+  assert.equal(part.untimed.cost_usd, 9);
+  const whole = await call('trckr_usage', WHOLE);
+  assert.equal(whole.left_out.turns, 1);
+  assert.equal(whole.untimed.rows, 0);
+});
+
+test('a copy filed under another session counts once overall and stays in both sessions', async () => {
+  const { d1, store } = setup();
+  put(d1, { lane: 'phoebus-claude-code', request_id: 'm1', session_id: 'a' });
+  for (const lane of ['phoebus', 'phoebus-sonnet']) put(d1, { lane, request_id: 'm1', session_id: 'b' });
+  await dedupe(store);
+  assert.equal(await total(store), 1);
+  for (const s of ['a', 'b']) {
+    assert.equal(await sessionTotal(store, OWNER, s), 1);
+    assert.equal((await store.sessionSpend(OWNER, s)).spent_nano, 1e9);
+  }
+});
+
+test('a session whose rows are all repeats answers instead of failing', async () => {
+  const { d1, store } = setup();
+  put(d1); daily(d1);
+  await dedupe(store);
+  const { call } = mcp(store);
+  const out = await call('trckr_session', { session_id: 'dailies:blade1tb:2026-12-05' });
+  assert.equal(out.totals, null);
+  assert.equal(out.turns.length, 1);
+  assert.match(out.text, /live:blade1tb/);
 });
