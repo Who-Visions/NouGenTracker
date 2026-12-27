@@ -13,6 +13,7 @@ export const GOOGLE_CLOUD = {
   page_url: 'https://cloud.google.com/model-garden/pricing',
   fetched_at: '2026-12-27T22:02:00.000Z',
   parser: 'google-cloud-card/1+pinned',
+  basis: "not on Google's Gemini API pricing page; Google Cloud rate",
   models: [
     // Introductory price through December 31, 2026.
     card('gemini-3-7-flash', 'Gemini 3.7 Flash', [
