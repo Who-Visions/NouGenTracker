@@ -84,7 +84,7 @@ async function labelFor(store, owner, session_id) {
 // The last `days` days' top sessions by burn, each with its built counts.
 export async function topBuiltBurned(store, owner, { days = 7, limit = 10, now = Date.now() } = {}) {
   const since = new Date(now - days * 86400000).toISOString();
-  const rows = (await store.usage(owner, { group_by: 'session', since })).filter((r) => r.key && r.key !== '-');
+  const rows = (await store.usage(owner, { group_by: 'session', since, per_session: true })).filter((r) => r.key && r.key !== '-');
   const ranked = rows.map((r) => ({ session_id: r.key, burned: burnedFrom(r), last_at: r.last_at }))
     .sort((a, b) => b.burned.usd - a.burned.usd || b.burned.shadow_usd - a.burned.shadow_usd)
     .slice(0, Math.min(Math.max(1, limit), 50));

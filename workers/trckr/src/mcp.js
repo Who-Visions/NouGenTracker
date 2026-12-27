@@ -349,25 +349,33 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
       const turns = await store.listTurns(tenant, { session_id: a.session_id, limit: a.limit || 50 });
       const [tot] = await store.usage(tenant, { group_by: 'session', session_id: a.session_id });
       if (!turns.length) return ok(`No turns recorded for session ${a.session_id}.`, { session_id: a.session_id, turns: [], totals: null });
-      const lines = [`Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}${estText(tot)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
+      const lines = [!tot ? `Session ${a.session_id}: its rows are repeats of usage counted elsewhere (${[...new Set(turns.map((t) => t.duplicate_of).filter(Boolean))].join(', ')}).` : `Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}${estText(tot)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
       for (const t of turns.slice(0, 25)) lines.push(`  ${eastern(t.at)}  ${t.model}  ${n(t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens)} in / ${n(t.output_tokens)} out  ${t.status === 'local' ? '$0 local' : usd(t.cost_usd)}${t.accounting === 'verified' ? '' : ` ${t.accounting}`}`);
       const bb = await builtBurned(store, tenant, a.session_id);
       lines.splice(1, 0, `Built vs burned: ${bb.text}.`);
-      return ok(lines.join('\n'), { session_id: a.session_id, totals: tot, turns, built_burned: bb });
+      return ok(lines.join('\n'), { session_id: a.session_id, totals: tot || null, turns, built_burned: bb });
     },
 
     async trckr_usage(a) {
       const group_by = a.group_by || 'model';
       const since = sinceFrom(a, 7);
       const rows = await store.usage(tenant, { group_by, since, until: a.until, lane: a.lane, session_id: a.session_id });
+      const scope = { since, until: a.until, lane: a.lane, session_id: a.session_id };
+      const dup = await store.duplicates(tenant, scope);
+      const none = { turns: 0, tokens: 0, cost_usd: 0 };
+      const [left_out, counted_elsewhere] = a.lane ? [none, dup] : [dup, none];
+      const untimed = await store.untimedDailies(tenant, scope);
       const SUMS = ['cost_usd', 'actual_cost_usd', 'shadow_cost_usd', 'billed_cost_usd', 'estimated_cost_usd', 'estimated_low_usd', 'estimated_high_usd', 'estimated_turns', 'reconciled_turns', 'unknown_turns'];
       const total = rows.reduce((s, x) => {
         for (const f of SUMS) s[f] += x[f] ?? (f === 'actual_cost_usd' ? x.cost_usd : 0);
         return { ...s, turns: s.turns + x.turns, tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd };
       }, { turns: 0, tokens: 0, saved: 0, ...Object.fromEntries(SUMS.map((f) => [f, 0])) });
       const lines = [`${total.turns} turns, ${usd(Math.round(total.cost_usd * 1e9) / 1e9)}${estText(total)}, ${n(total.tokens)} tokens since ${since ? eastern(since) : 'the start'}. Cache saved ${usd(total.saved)}.`];
+      if (left_out.turns) lines.push(`Counted once: ${n(left_out.turns)} repeated rows (${usd(left_out.cost_usd)}, ${n(left_out.tokens)} tokens) are left out.`);
+      if (counted_elsewhere.turns) lines.push(`This is everything ${a.lane} recorded. The all-lane total counts ${n(counted_elsewhere.turns)} of these rows (${usd(counted_elsewhere.cost_usd)}, ${n(counted_elsewhere.tokens)} tokens) under another lane.`);
+      if (untimed.rows) lines.push(`Part days count live turns only: ${n(untimed.rows)} daily rows (${usd(untimed.cost_usd)}, ${n(untimed.tokens)} tokens) cover those whole days and have no time of day. Start and end at midnight Eastern for full-day totals.`);
       for (const x of rows.slice(0, 40)) lines.push(`  ${x.key}: ${usd(x.cost_usd)}${estText(x)}, ${x.turns} turns, ${n(x.total_tokens)} tokens, hit ${x.cache_hit_rate === null ? 'n/a' : `${(x.cache_hit_rate * 100).toFixed(1)}%`}${x.unpriced ? `, ${x.unpriced} unpriced` : ''}${x.local ? `, ${x.local} local` : ''}`);
-      return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, totals: total, rows });
+      return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, totals: total, left_out, counted_elsewhere, untimed, rows });
     },
 
     async trckr_pools() {

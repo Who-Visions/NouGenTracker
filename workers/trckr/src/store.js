@@ -2,6 +2,7 @@
 // node:sqlite in the D1 API), so the tests exercise the real queries.
 import { nanoToUsd, sha256Hex } from './pricing/core.js';
 import { confidence, impliedAccounting } from './accounting.js';
+import { addDays, easternMidnightIso } from './history.js';
 
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -56,10 +57,48 @@ function retainedView(r) {
   };
 }
 
+// Rows that count (src/dedupe.js marks the rest) depend on what is asked, because a mark is a verdict
+// on a whole day of every lane.
+const COUNTS = 'duplicate_of IS NULL';
+// A session's own spend leaves out only copies it holds itself.
+const COUNTS_IN_SESSION = "(duplicate_of IS NULL OR duplicate_of LIKE 'daily:%' OR duplicate_of LIKE 'session:%')";
+// Part of a day counts live turns: a daily is one row for the whole day and has no time of day.
+const IS_DAILY = "(lane LIKE '%-dailies-backfill' OR lane = 'xoah-muse')";
+const COUNTS_IN_PART_DAY = `((duplicate_of IS NULL OR duplicate_of LIKE 'daily:%') AND NOT ${IS_DAILY})`;
+
+// The Eastern days a window covers only in part, as [start, end) instants. A window with no end, or one
+// ending in the future, covers today as far as it has gone.
+export function partDays(since, until, now = new Date()) {
+  const days = new Map();
+  const end = until && new Date(until) < now ? until : null;
+  for (const edge of [since, end]) {
+    if (!edge) continue;
+    const day = easternDay(edge);
+    const start = easternMidnightIso(day);
+    if (Date.parse(start) !== Date.parse(edge)) days.set(day, [start, easternMidnightIso(addDays(day, 1))]);
+  }
+  return [...days.values()];
+}
+
+// WHERE text and arguments for the rows that count under one set of usage() filters.
+function counting({ since, until, lane, per_session }) {
+  if (per_session && !lane) return [COUNTS_IN_SESSION, []];
+  // One lane is that lane's own record: the other copy of anything it holds is in another lane.
+  const [whole, part] = lane ? ['1 = 1', `NOT ${IS_DAILY}`] : [COUNTS, COUNTS_IN_PART_DAY];
+  const parts = partDays(since, until);
+  if (!parts.length) return [whole, []];
+  return [`CASE WHEN ${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')} THEN ${part} ELSE ${whole} END`, parts.flat()];
+}
+
 export function createStore(db) {
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
   const first = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
+
+  const requeueDay = (owner, day) => db.prepare(
+    "INSERT INTO settings (key, value, created_at) VALUES (?, '', ?) ON CONFLICT(key) DO UPDATE SET created_at = excluded.created_at",
+  ).bind(
+    `dedupe_day:${day} ${owner}`, new Date().toISOString());
 
   return {
     // Which of the tables this code needs are missing from the database. A code-only deploy
@@ -194,7 +233,12 @@ export function createStore(db) {
         p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(), t.plan || null,
         accounting, unknown, low, high, receipt, reconciledRequestId, reconciledLane,
       );
-      if (supersededId) await db.batch([db.prepare('DELETE FROM turns WHERE id = ?').bind(supersededId), upsert]);
+      // A row that leaves its day (a corrected time, or folded into another row) changes that day's totals.
+      const was = await all('SELECT id, at FROM turns WHERE id IN (?, ?)', id, supersededId);
+      const requeue = was.filter((w) => w.id === supersededId || easternDay(w.at) !== easternDay(t.at)).flatMap((w) => [...new Set([-3600000, 0, 3600000].map((ms) => easternDay(new Date(Date.parse(w.at) + ms).toISOString())))].map((day) => requeueDay(owner, day)));
+      // One transaction, so a dedupe pass never sees the day queued with the row still on it.
+      if (supersededId) await db.batch([db.prepare('DELETE FROM turns WHERE id = ?').bind(supersededId), upsert, ...requeue]);
+      else if (requeue.length) await db.batch([upsert, ...requeue]);
       else await upsert.run();
       const row = await first('SELECT * FROM turns WHERE id = ?', id);
       const out = { id, request_id: rowRequestId, accounting: row?.accounting || accounting, receipt_id: row?.receipt_id || receipt };
@@ -249,13 +293,44 @@ export function createStore(db) {
       }));
     },
 
-    // Totals grouped by model | provider | lane | session | client | day (Eastern).
-    async usage(owner, { group_by = 'model', since, until, session_id, lane } = {}) {
+    // What totals leave out as already counted, for the same filters as usage(). For one lane nothing is
+    // left out; there it is the part of the lane that the all-lane total counts under another lane.
+    async duplicates(owner, { since, until, session_id, lane, per_session = !!session_id } = {}) {
+      const [counts, more] = counting({ since, until, per_session });
+      const [own, ownArgs] = lane ? counting({ since, until, lane }) : ['1 = 1', []];
+      const where = ['owner = ?', 'duplicate_of IS NOT NULL', `NOT (${counts})`, `(${own})`];
+      const args = [owner, ...more, ...ownArgs];
+      if (since) where.push('at >= ?'), args.push(since);
+      if (until) where.push('at < ?'), args.push(until);
+      if (session_id) where.push('session_id = ?'), args.push(session_id);
+      if (lane) where.push('lane = ?'), args.push(lane);
+      const r = await first(
+        `SELECT COUNT(*) AS turns, COALESCE(SUM(cost_nano), 0) AS nano,
+                COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens), 0) AS tokens
+           FROM turns WHERE ${where.join(' AND ')}`, ...args);
+      return { turns: r.turns, tokens: r.tokens, cost_usd: r.nano / 1e9 };
+    },
+
+    // Daily rows that count on whole days but cannot be placed inside the part days of this window.
+    async untimedDailies(owner, { since, until, session_id, lane } = {}) {
+      const parts = session_id && !lane ? [] : partDays(since, until);
+      if (!parts.length) return { rows: 0, tokens: 0, cost_usd: 0 };
+      const r = await first(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(cost_nano), 0) AS nano,
+                COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens), 0) AS tokens
+           FROM turns WHERE owner = ? AND ${lane ? 'lane = ?' : COUNTS}${session_id ? ' AND session_id = ?' : ''} AND ${IS_DAILY} AND (${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')})`, owner, ...(lane ? [lane] : []), ...(session_id ? [session_id] : []), ...parts.flat());
+      return { rows: r.n, tokens: r.tokens, cost_usd: r.nano / 1e9 };
+    },
+
+    // Totals grouped by model | provider | lane | session | client | day (Eastern). Usage held more
+    // than once counts once; per_session keeps each session's own turns (always so for one session).
+    async usage(owner, { group_by = 'model', since, until, session_id, lane, per_session = !!session_id } = {}) {
       const byDay = group_by === 'day';
       const key = byDay ? GROUPS.hour : GROUPS[group_by];
       if (!key) throw new Error(`group_by must be one of ${[...Object.keys(GROUPS).filter((g) => g !== 'hour'), 'day'].join(', ')}`);
-      const where = ['owner = ?'];
-      const args = [owner];
+      const [counts, more] = counting({ since, until, lane, per_session });
+      const where = ['owner = ?', counts];
+      const args = [owner, ...more];
       if (since) where.push('at >= ?'), args.push(since);
       if (until) where.push('at < ?'), args.push(until);
       if (session_id) where.push('session_id = ?'), args.push(session_id);
@@ -325,6 +400,39 @@ export function createStore(db) {
       return out;
     },
 
+    // Storage for src/dedupe.js.
+    async dedupeState() {
+      const r = await first("SELECT value FROM settings WHERE key = 'dedupe_state'");
+      return r ? JSON.parse(r.value) : null;
+    },
+    async saveDedupeState(state) {
+      await run(
+        "INSERT INTO settings (key, value, created_at) VALUES ('dedupe_state', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        JSON.stringify(state), new Date().toISOString());
+    },
+    async hoursReceivedSince(received_at) {
+      return all('SELECT DISTINCT owner, substr(at, 1, 13) AS hour FROM turns WHERE received_at > ?', received_at);
+    },
+    async requeuedDays() {
+      return all("SELECT substr(key, 12) AS item, key, created_at FROM settings WHERE key LIKE 'dedupe_day:%'");
+    },
+    // Only what this pass read: a day queued again meanwhile has a newer created_at and stays.
+    async clearRequeued(list) {
+      for (const r of list) await run('DELETE FROM settings WHERE key = ? AND created_at = ?', r.key, r.created_at);
+    },
+    async dedupeRows(owner, since, until) {
+      return all(
+        `SELECT id, at, lane, session_id, request_id, provider, model, status, cost_nano, duplicate_of, input_tokens, output_tokens, cache_read_tokens,
+                cache_write_5m_tokens + cache_write_1h_tokens AS cache_write,
+                input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens AS tokens
+           FROM turns WHERE owner = ? AND at >= ? AND at < ?`, owner, since, until);
+    },
+    async markDuplicateOf(ids, mark) {
+      for (let i = 0; i < ids.length; i += 1000) {
+        await run('UPDATE turns SET duplicate_of = ? WHERE id IN (SELECT value FROM json_each(?))', mark, JSON.stringify(ids.slice(i, i + 1000)));
+      }
+    },
+
     // The OAuth signing secret, minted once into D1 when the Worker has none set.
     // INSERT OR IGNORE then re-read, so two cold starts racing agree on one value.
     async signingSecret() {
@@ -352,7 +460,7 @@ export function createStore(db) {
                 COUNT(*) AS turns, MAX(at) AS last_at
            FROM (SELECT cost_nano, cost_low_nano, cost_high_nano, at, (status = 'session_rollup' OR request_id LIKE 'rollup:%') AS r,
                         (accounting = 'estimated' AND status != 'shadow') AS e
-                   FROM turns WHERE owner = ? AND session_id = ?)`,
+                   FROM turns WHERE owner = ? AND session_id = ? AND ${COUNTS_IN_SESSION})`,
         owner, session_id,
       );
       const n = (k) => Number(row?.[k] || 0);
