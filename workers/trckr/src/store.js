@@ -82,12 +82,12 @@ export function partDays(since, until, now = new Date()) {
 
 // WHERE text and arguments for the rows that count under one set of usage() filters.
 function counting({ since, until, lane, per_session }) {
+  if (per_session && !lane) return [COUNTS_IN_SESSION, []];
   // One lane is that lane's own record: the other copy of anything it holds is in another lane.
-  if (lane) return ['1 = 1', []];
-  if (per_session) return [COUNTS_IN_SESSION, []];
+  const [whole, part] = lane ? ['1 = 1', `NOT ${IS_DAILY}`] : [COUNTS, COUNTS_IN_PART_DAY];
   const parts = partDays(since, until);
-  if (!parts.length) return [COUNTS, []];
-  return [`CASE WHEN ${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')} THEN ${COUNTS_IN_PART_DAY} ELSE ${COUNTS} END`, parts.flat()];
+  if (!parts.length) return [whole, []];
+  return [`CASE WHEN ${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')} THEN ${part} ELSE ${whole} END`, parts.flat()];
 }
 
 export function createStore(db) {
@@ -296,9 +296,10 @@ export function createStore(db) {
     // What totals leave out as already counted, for the same filters as usage(). For one lane nothing is
     // left out; there it is the part of the lane that the all-lane total counts under another lane.
     async duplicates(owner, { since, until, session_id, lane, per_session = !!session_id } = {}) {
-      const [counts, more] = counting({ since, until, lane, per_session });
-      const where = ['owner = ?', 'duplicate_of IS NOT NULL', ...(lane ? [] : [`NOT ${counts}`])];
-      const args = [owner, ...(lane ? [] : more)];
+      const [counts, more] = counting({ since, until, per_session });
+      const [own, ownArgs] = lane ? counting({ since, until, lane }) : ['1 = 1', []];
+      const where = ['owner = ?', 'duplicate_of IS NOT NULL', `NOT (${counts})`, `(${own})`];
+      const args = [owner, ...more, ...ownArgs];
       if (since) where.push('at >= ?'), args.push(since);
       if (until) where.push('at < ?'), args.push(until);
       if (session_id) where.push('session_id = ?'), args.push(session_id);
@@ -312,12 +313,12 @@ export function createStore(db) {
 
     // Daily rows that count on whole days but cannot be placed inside the part days of this window.
     async untimedDailies(owner, { since, until, session_id, lane } = {}) {
-      const parts = lane || session_id ? [] : partDays(since, until);
+      const parts = session_id && !lane ? [] : partDays(since, until);
       if (!parts.length) return { rows: 0, tokens: 0, cost_usd: 0 };
       const r = await first(
         `SELECT COUNT(*) AS n, COALESCE(SUM(cost_nano), 0) AS nano,
                 COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens), 0) AS tokens
-           FROM turns WHERE owner = ? AND ${COUNTS} AND ${IS_DAILY} AND (${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')})`, owner, ...parts.flat());
+           FROM turns WHERE owner = ? AND ${lane ? 'lane = ?' : COUNTS} AND ${IS_DAILY} AND (${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')})`, owner, ...(lane ? [lane] : []), ...parts.flat());
       return { rows: r.n, tokens: r.tokens, cost_usd: r.nano / 1e9 };
     },
 

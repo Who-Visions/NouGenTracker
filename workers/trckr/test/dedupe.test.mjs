@@ -211,6 +211,7 @@ test('the cron marks repeats before it checks budgets', async () => {
   const app = makeApp({ DB: d1, PUBLIC_BASE_URL: 'https://trckr.test', TRCKR_SIGNING_SECRET: 's', TRCKR_ALERT_URL: 'https://alert.test' }, { store, alertFetch: async (u) => { alerts.push(u); return new Response('{}'); } });
   await store.upsertBudget(OWNER, { session_id: 'session_b', cap_nano: 10e9, warn_pct: 80 }, '2026-12-05T00:00:00Z');
   for (const lane of ['duet-cloud', 'duet-cloud-thread']) put(d1, { lane, session_id: 'session_b', request_id: `${lane}-session_b`, cost_nano: 6e9 });
+  await app.scheduled('*/30 * * * *');
   await app.scheduled('*/5 * * * *');
   assert.deepEqual(alerts, []);
   assert.equal((await store.getBudget(OWNER, 'session_b')).spent_nano, 6e9);
@@ -270,6 +271,12 @@ test('usage says what a lane or a part day leaves to other reports', async () =>
   assert.equal(lane.totals.cost_usd, 1);
   assert.equal(lane.left_out.turns, 0);
   assert.equal(lane.counted_elsewhere.turns, 1);
+  const lanePart = await call('trckr_usage', { lane: 'blade1tb-claude-code', ...AFTERNOON });
+  assert.equal(lanePart.totals.cost_usd, 1);
+  assert.equal(lanePart.counted_elsewhere.turns, 0);                // the all-lane report counts it here too
+  const morning = await call('trckr_usage', { lane: 'blade1tb-dailies-backfill', since: '2026-12-05T11:00:00Z', until: '2026-12-05T13:00:00Z' });
+  assert.equal(morning.totals.cost_usd, 0);
+  assert.equal(morning.untimed.cost_usd, 9);
   const part = await call('trckr_usage', AFTERNOON);
   assert.equal(part.totals.cost_usd, 1);
   assert.equal(part.left_out.turns, 0);

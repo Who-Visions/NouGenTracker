@@ -95,6 +95,7 @@ lane names. Every 5 minutes `src/dedupe.js` looks at the days that changed and m
 - A mark is about a whole day of every lane, so narrower questions count differently. One lane counts everything
   it recorded. Part of a day counts live turns, since a daily has no time of day. A session and its budget leave
   out only copies the session holds itself.
+- Two copies of one request can be stamped seconds apart, so a window edge that falls between them can miss it.
 - `trckr_usage` says what it left out (`left_out`), what the all-lane total counts under another lane
   (`counted_elsewhere`), and which dailies a part day could not use (`untimed`).
 - A lane that carries a machine's own usage but is not named `<machine>-claude-code`, `-codex` or `-agy` goes in

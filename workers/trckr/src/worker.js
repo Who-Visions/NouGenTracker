@@ -318,7 +318,8 @@ export function makeApp(env, deps = {}) {
     }
     const prices = await refreshAll(store, { fetchImpl: deps.fetchImpl });
     await repriceUnpriced(store);
-    await (cron ? watch() : dedupeThenWatch());
+    // The 5-minute cron also fires at :00 and :30, and it alone checks budgets, after marking repeats.
+    if (!cron) await dedupeThenWatch();
     return prices;
   }
 
