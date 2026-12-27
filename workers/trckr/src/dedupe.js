@@ -10,6 +10,10 @@ const BACKFILL = '-dailies-backfill';
 const LANE_MACHINES = { antigravity: 'blade1tb', phoebus: 'phoebus', 'kushboygroups-mac-mini-claude-code': 'phoebus', 'meta-app': 'meta-app', xoah: 'xoah' };
 // One row per day for a runtime, posted under an ordinary lane name.
 const DAILY_LANES = { 'xoah-muse': 'xoah' };
+// Dailies imported twice: htch-runtime's for Nov 19 to 30, 2026 were meta-app's own, token for token when
+// both were first filed (Dave confirmed 2026-12-27). Matched by request id because meta-app has since
+// recounted its side. Its Dec 1 to 8 rows never matched, so they still count.
+const COPIED_DAILY = { lane: 'htch-runtime-dailies-backfill', of: 'meta-app-dailies-backfill', id: /^dailies:htch-runtime:(2026-11-(?:19|2\d|30)):muse-spark$/ };
 // Live turns stand in for a daily once they hold this share of a model's tokens; below it they have gaps.
 export const LIVE_COVERS = 0.99;
 export const MAX_DAYS = 25;
@@ -76,6 +80,11 @@ export function markDuplicates(rows, extraLanes = {}, inDay = () => true) {
       }
     }
   };
+  // Only while the lane it was copied from still has that day, so the usage never drops out altogether.
+  for (const r of rows) {
+    const day = r.lane === COPIED_DAILY.lane && COPIED_DAILY.id.exec(r.request_id)?.[1];
+    if (day && rows.some((o) => o.lane === COPIED_DAILY.of && o.tokens > 0 && easternDay(new Date(o.at)) === day)) marks.set(r.id, `copy:${COPIED_DAILY.of}`);
+  }
   // The same request under two lane names of one machine: keep the fuller row, then the tool's own lane.
   const own = (r) => (r.lane.endsWith('-claude-code') ? 0 : 1);
   keepFirst(groupBy(left(), (r) => (machine(r) ? JSON.stringify([machine(r), r.request_id, baseModel(r.model)]) : null)), (a, b) => b.tokens - a.tokens || own(a) - own(b));
