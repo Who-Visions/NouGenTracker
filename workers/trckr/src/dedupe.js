@@ -3,6 +3,7 @@
 // under two lane names. This picks the copy that counts and marks the others in turns.duplicate_of
 // (values in migrations/0010_duplicates.sql). Nothing is deleted, and a day is judged again whenever
 // one of its rows arrives or changes, so a mark flips when fuller data lands.
+import { replacedDaily } from './replacedDailies.js';
 import { addDays, easternDay, easternMidnightIso } from './history.js';
 
 const BACKFILL = '-dailies-backfill';
@@ -84,6 +85,10 @@ export function markDuplicates(rows, extraLanes = {}, inDay = () => true) {
   for (const r of rows) {
     const day = r.lane === COPIED_DAILY.lane && COPIED_DAILY.id.exec(r.request_id)?.[1];
     if (day && rows.some((o) => o.lane === COPIED_DAILY.of && family(o) === 'meta' && o.tokens > 0 && easternDay(new Date(o.at)) === day)) marks.set(r.id, `copy:${COPIED_DAILY.of}`);
+  }
+  for (const r of rows) {
+    const mark = replacedDaily(r, rows);
+    if (mark) marks.set(r.id, mark);
   }
   // The same request under two lane names of one machine: keep the fuller row, then the tool's own lane.
   const own = (r) => (r.lane.endsWith('-claude-code') ? 0 : 1);

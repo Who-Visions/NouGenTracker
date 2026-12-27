@@ -372,3 +372,34 @@ test('htch-runtime days that are not copies, or have nothing to stand in for the
   await dedupe(store);
   assert.equal(await total(store), 9);
 });
+
+const macDaily = (d1, day, model, o = {}) => put(d1, {
+  provider: 'google', model, lane: 'phoebus-dailies-backfill', session_id: `dailies:phoebus:${day}`,
+  request_id: `dailies:phoebus:${day}:${model}`, at: `${day}T12:00:00.000Z`, ...o,
+});
+const old = (d1, day, model, o = {}) => macDaily(d1, day, model, { request_id: `dailies:phoebus:${day}:${model}:est`, cost_nano: 5e9, ...o });
+
+test('Mac dailies replaced by exact Antigravity counts stay marked, even when the day is judged again', async () => {
+  const { d1, store } = setup();
+  for (const [day, model] of [['2026-05-28', 'gemini-3.5-flash-medium'], ['2026-09-06', 'gemini-3-flash-preview'], ['2026-10-14', 'Claude Opus 5.5 (Low)']]) {
+    old(d1, day, model);
+    macDaily(d1, day, 'gemini-3-flash-b');
+  }
+  await dedupe(store);
+  assert.equal(await total(store), 3);
+  macDaily(d1, '2026-09-06', 'gemini-4-neon', { received_at: '2026-12-27T11:59:00Z' });
+  await dedupe(store);
+  assert.equal(await total(store), 4);
+});
+
+test('Mac dailies that were not replaced, or have no exact count beside them, still count', async () => {
+  const { d1, store } = setup();
+  old(d1, '2026-05-26', 'gemini-3.5-flash-high');        // held back: the exact count may miss chats
+  macDaily(d1, '2026-05-26', 'gemini-3-flash-b');
+  old(d1, '2026-09-28', 'gemini-3-flash-preview');       // current, on a day that had another row replaced
+  macDaily(d1, '2026-09-28', 'gemini-4-neon');
+  old(d1, '2026-09-07', 'gemini-3-flash-preview');       // nothing stands in for it
+  macDaily(d1, '2026-09-07', 'gemini-4-neon', { input_tokens: 0, cost_nano: 0 });
+  await dedupe(store);
+  assert.equal(await total(store), 17);
+});
