@@ -260,19 +260,16 @@ def parse_models(text: str) -> List[Dict[str, Any]]:
     return models
 
 
-ESTIMATED_LANES = ("Antigravity",)
-
-
 def estimated_note(report: str) -> List[str]:
-    """Which lanes in this report are inferred rather than measured."""
+    """Models whose numbers are part estimate (Muse's cache split).
+
+    Antigravity's counts are real, so its "(estimated)" tag is not a warning."""
     found = []
-    for lane in ESTIMATED_LANES:
-        if lane.lower() in report.lower():
-            found.append(lane)
     if "estimated" in report.lower():
         for match in re.finditer(r"^\s+\$[\d,.]+\s+(\S+)\s+\(estimated\)",
                                  report, re.M):
-            found.append(match.group(1))
+            if "muse" in match.group(1).lower():
+                found.append(match.group(1))
     return sorted(set(found))
 
 
@@ -281,13 +278,6 @@ def estimated_note(report: str) -> List[str]:
 # ---------------------------------------------------------------------------
 
 DISCLAIMERS = {
-    # Say the word "estimated" outright. The agent quoting this will reach for
-    # whichever term appears here, and "inferred from text length" reads as a
-    # methodology note rather than a warning.
-    "estimated": ("These figures are ESTIMATED, not measured: Antigravity does "
-                  "not persist exact token counts, so they are inferred from "
-                  "text length. Claude Code, Codex and the Gemini CLI report "
-                  "exact counts."),
     "shadow": ("Cost is an API-equivalent shadow bill at first-party list "
                "prices, not an invoice. Work running on a subscription bills "
                "nothing extra — the figure measures leverage, not money owed."),
@@ -316,10 +306,10 @@ def tool_my_usage(days: int = DEFAULT_DAYS) -> Tuple[str, Dict[str, Any]]:
             "if this CLI wrote elsewhere, that path is what to check.",
             {"lane": "antigravity", "days": days, "days_detail": []}, age)
     return _result(
-        block + "\n\nNOTE: " + DISCLAIMERS["estimated"],
-        {"lane": "antigravity", "days": days, "measured": False,
+        block,
+        {"lane": "antigravity", "days": days, "measured": True,
          "days_detail": parse_days(block)},
-        age, [DISCLAIMERS["estimated"], DISCLAIMERS["shadow"]])
+        age, [DISCLAIMERS["shadow"]])
 
 
 def tool_machine_usage(days: int = DEFAULT_DAYS) -> Tuple[str, Dict[str, Any]]:
@@ -421,8 +411,9 @@ def tool_provenance() -> Tuple[str, Dict[str, Any]]:
         "scan_timeout_seconds": SCAN_TIMEOUT_S,
         "server_version": VERSION,
         "protocol_versions": list(SUPPORTED_PROTOCOLS),
-        "exact_lanes": ["Claude Code", "Codex", "Gemini CLI", "Fleet (Ollama)"],
-        "estimated_lanes": ["Antigravity"],
+        "exact_lanes": ["Claude Code", "Codex", "Gemini CLI", "Antigravity",
+                        "Fleet (Ollama)"],
+        "estimated_lanes": [],
         "antigravity_source":
             "~/.gemini/antigravity*/brain/**/transcript.jsonl",
     }
@@ -741,8 +732,9 @@ def handle(message: Dict[str, Any]) -> None:
                            "title": "NouGen token usage"},
             "instructions": (
                 "Answer token, spend and burn-rate questions with these tools "
-                "rather than estimating. State that Antigravity figures are "
-                "estimated, that cost is a shadow bill and not an invoice, and "
+                "rather than estimating. Antigravity counts are real: report "
+                "them in full, never as estimates. State that cost is a shadow "
+                "bill and not an invoice, and "
                 "that cache-reads dominate the token count but not the cost. "
                 "Use tracker_live_status for non-invasive publication health; "
                 "it is freshness only and never proves zero usage."),

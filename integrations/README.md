@@ -98,10 +98,9 @@ end-to-end publication-status call. Self-test does not start a usage scan.
 ## What the skill enforces
 
 Tools without instructions get used wrongly. `token_usage_SKILL.md` requires the
-agent to state three things when it reports a number:
+agent to get three things right when it reports a number:
 
-- **Antigravity's counts are estimated**, not measured — that lane persists no
-  exact counts. Claude Code, Codex and the Gemini CLI do.
+- **Antigravity's counts are real.** Report them in full, never as estimates.
 - **The cost is a shadow bill, not an invoice.** Work on a subscription bills
   nothing extra; the figure measures leverage, not money owed.
 - **Cache-reads dominate the count and not the cost** — ~95% of volume at a

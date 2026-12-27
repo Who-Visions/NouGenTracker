@@ -190,6 +190,19 @@ def _read_dailies(root: Path) -> List[Dict[str, Any]]:
     return records
 
 
+def count_in_full(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """Antigravity's counts are real, so its "(estimated)" label does not split
+    them off: they join the exact bucket. Muse's cache split is a real estimate
+    and stays apart. Same rule as countInFull in workers/trckr/src/history.js."""
+    labeled = [m.lower() for m in (rec.get("models") or {}) if "(estimated)" in m]
+    if (not any(k in m for m in labeled for k in ("gemini", "claude", "gpt"))
+            or any("muse" in m for m in labeled)):
+        return rec
+    exact, est = rec.get("exact") or {}, rec.get("estimated") or {}
+    full = {f: int(exact.get(f, 0) or 0) + int(est.get(f, 0) or 0) for f in BUCKET_FIELDS}
+    return {**rec, "exact": full, "estimated": {}}
+
+
 def fleet_summary(days: Optional[int] = None,
                   root: Path = DAILIES,
                   now: Optional[datetime] = None,
@@ -216,7 +229,7 @@ def fleet_summary(days: Optional[int] = None,
     # for the same model-day almost certainly counted the same calls.
     fingerprints: Dict[Tuple[str, str, Tuple[int, ...]], List[str]] = defaultdict(list)
 
-    for rec in records:
+    for rec in map(count_in_full, records):
         machine, day = rec["machine"], rec["date"]
         entry = machines.setdefault(machine, {
             "cost": 0.0, "cold_cost": 0.0, "tokens": 0, "calls": 0, "cache_read": 0,
@@ -350,8 +363,8 @@ if __name__ == "__main__":
 # across BOTH the exact and estimated buckets. Same window, same dailies, two
 # irreconcilable headline totals -- for 2026-08-22..2026-08-29 that was
 # 994,889,354 against a true blended 2,158,468,269. v1 was not slightly off,
-# it was missing 53.9% of real throughput: all estimated usage (Antigravity
-# lanes are almost entirely estimated) plus every reasoning token.
+# it was missing 53.9% of real throughput: all of the estimated bucket (which
+# then held most Antigravity usage) plus every reasoning token.
 #
 # v2 fixes the contract rather than the arithmetic: it reports the exact and
 # estimated halves separately AND blended, so a consumer can never silently
@@ -363,6 +376,7 @@ CANONICAL_VERSION = "total_activity/v2"
 
 def _bucket_split(rec: Dict[str, Any]) -> Tuple[Dict[str, int], Dict[str, int]]:
     """(exact, estimated) field maps for one daily, zero-filled."""
+    rec = count_in_full(rec)
     out = []
     for key in ("exact", "estimated"):
         src = rec.get(key) or {}

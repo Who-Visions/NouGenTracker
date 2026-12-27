@@ -93,7 +93,7 @@ export function markDuplicates(rows, extraLanes = {}, inDay = () => true) {
   keepFirst(groupBy(left(), (r) => (r.session_id && r.tokens && String(r.request_id).endsWith(r.session_id) && !dailyMachine(r.lane) && !machine(r)
     ? JSON.stringify([r.session_id, baseModel(r.model), r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write, r.cost_nano]) : null)), (a, b) => b.lane.length - a.lane.length);
   // Live turns against the daily, model by model: each model counts from the side that holds more of it.
-  // Antigravity is weighed whole and always from the daily: its live turns are local estimates of part
+  // Antigravity is weighed whole and always from the daily: its live turns cover only part
   // of the day, and the two name the same models too differently to match.
   const sided = left().filter(inDay).map((r) => ({ r, name: dailyMachine(r.lane) || machine(r), isDaily: !!dailyMachine(r.lane) })).filter((x) => x.name);
   for (const side of groupBy(sided, (x) => JSON.stringify([x.name, family(x.r)])).values()) {

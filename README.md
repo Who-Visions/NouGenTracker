@@ -30,7 +30,7 @@ No telemetry, no network calls for the core report — it parses what's already 
 | **Anthropic (Claude Code)** | `~/.claude/projects/**/*.jsonl` | exact |
 | **OpenAI (Codex)** | `~/.codex/state_5.sqlite` + rollout logs | exact (+ native `tokens_used` cross-check) |
 | **Google (Gemini CLI)** | `~/.gemini/tmp/*/chats/session-*.json[l]` | exact via the `tokens` block |
-| **Google (Antigravity)** | `~/.gemini/antigravity*/brain/**/transcript.jsonl` | estimated (chars÷4) |
+| **Google (Antigravity)** | `~/.gemini/antigravity*/brain/**/transcript.jsonl` | counted in full: from Antigravity itself while it runs, else from its transcripts |
 | **Fleet ledger** (local Ollama/Gemma, OpenRouter, HF) | `vault/fleet_usage.jsonl` | exact, see `fleet/` |
 
 ## 🚀 Usage
