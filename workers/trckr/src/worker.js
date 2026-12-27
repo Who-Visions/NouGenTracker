@@ -304,16 +304,21 @@ export function makeApp(env, deps = {}) {
     // Only the fleet's own budgets page the fleet's alert hook, whether or not sign-up is open now:
     // outside accounts made while it was on keep their rows after it is switched off.
     const watch = () => budgets.watch({ alertOwner: tenant, alertUrl: env.TRCKR_ALERT_URL, alertToken: env.TRCKR_ALERT_TOKEN, fetchImpl: deps.alertFetch || deps.fetchImpl || ((...a) => globalThis.fetch(...a)) });
+    // Repeats are marked first, so one request filed twice cannot trip a budget. A failed pass still
+    // lets the budgets run, then shows up as a failed cron.
+    const dedupeThenWatch = async () => {
+      const failed = await dedupe().then(() => null, (e) => e);
+      const watched = await watch();
+      if (failed) throw failed;
+      return watched;
+    };
     if (cron === '*/5 * * * *') {
       await repriceUnpriced(store);
-      const watched = await watch();
-      await dedupe();
-      return watched;
+      return dedupeThenWatch();
     }
     const prices = await refreshAll(store, { fetchImpl: deps.fetchImpl });
     await repriceUnpriced(store);
-    await watch();
-    if (!cron) await dedupe();
+    await (cron ? watch() : dedupeThenWatch());
     return prices;
   }
 

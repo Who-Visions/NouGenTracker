@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createD1 } from '../dev/d1shim.mjs';
 import { dedupeTurns, laneMachine, markDuplicates } from '../src/dedupe.js';
 import { createStore } from '../src/store.js';
+import { makeApp } from '../src/worker.js';
 import { sessionTotal } from './dedupe.helpers.mjs';
 
 const OWNER = 'nougen';
@@ -185,4 +186,27 @@ test('a model only the live turns saw still counts when the daily wins', async (
   daily(d1, { input_tokens: 1000, cost_nano: 9e9 });
   await dedupe(store);
   assert.equal(await total(store), 10);
+});
+
+test('versions of one family are separate models, each counted from its fuller side', () => {
+  const row = (id, model, tokens, d) => ({ id, model, tokens, provider: 'x', session_id: id, request_id: id, lane: d ? 'blade1tb-dailies-backfill' : 'blade1tb-claude-code' });
+  const marks = (...rows) => [...markDuplicates(rows)];
+  assert.deepEqual(marks(row('l', 'claude-opus-5-5', 1000), row('d1', 'claude-opus-5-5', 300, 1), row('d2', 'claude-opus-5', 500, 1)), [['d1', 'live:blade1tb']]);
+  assert.deepEqual(marks(row('l', 'gpt-5.5', 100), row('d', 'gpt-5', 900, 1)), []);
+  assert.deepEqual(marks(row('l', 'gpt-5', 1000), row('d', 'gpt-5-mini', 400, 1)), []);
+  assert.deepEqual(marks(row('l1', 'claude-haiku-5-5', 1999), row('l2', 'claude-opus-5-5', 1), row('d1', 'claude-haiku-5-5', 1000, 1), row('d2', 'claude-opus-5-5', 1000, 1)),
+    [['d1', 'live:blade1tb'], ['l2', 'daily:blade1tb']]);
+  assert.deepEqual(marks(row('l1', 'muse-spark', 900), row('l2', 'muse-spark-1.3', 100), row('d', 'muse-spark-1-3', 1000, 1)), [['d', 'live:blade1tb']]);
+  assert.deepEqual(marks(row('l', 'claude-haiku-4-5-20251001', 10), row('d', 'claude-haiku-4-5', 10, 1)), [['d', 'live:blade1tb']]);
+});
+
+test('the cron marks repeats before it checks budgets', async () => {
+  const { d1, store } = setup();
+  const alerts = [];
+  const app = makeApp({ DB: d1, PUBLIC_BASE_URL: 'https://trckr.test', TRCKR_SIGNING_SECRET: 's', TRCKR_ALERT_URL: 'https://alert.test' }, { store, alertFetch: async (u) => { alerts.push(u); return new Response('{}'); } });
+  await store.upsertBudget(OWNER, { session_id: 'session_b', cap_nano: 10e9, warn_pct: 80 }, '2026-12-05T00:00:00Z');
+  for (const lane of ['duet-cloud', 'duet-cloud-thread']) put(d1, { lane, session_id: 'session_b', request_id: `${lane}-session_b`, cost_nano: 6e9 });
+  await app.scheduled('*/5 * * * *');
+  assert.deepEqual(alerts, []);
+  assert.equal((await store.getBudget(OWNER, 'session_b')).spent_nano, 6e9);
 });

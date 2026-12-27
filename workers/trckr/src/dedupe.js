@@ -10,7 +10,7 @@ const BACKFILL = '-dailies-backfill';
 const LANE_MACHINES = { antigravity: 'blade1tb', phoebus: 'phoebus', 'kushboygroups-mac-mini-claude-code': 'phoebus', 'meta-app': 'meta-app', xoah: 'xoah' };
 // One row per day for a runtime, posted under an ordinary lane name.
 const DAILY_LANES = { 'xoah-muse': 'xoah' };
-// Live turns stand in for a daily once they hold this share of its tokens; below it they have gaps.
+// Live turns stand in for a daily once they hold this share of a model's tokens; below it they have gaps.
 export const LIVE_COVERS = 0.99;
 export const MAX_DAYS = 25;
 // Rows can land a little after their received_at was stamped, so each pass looks back this far.
@@ -39,10 +39,11 @@ function family(r) {
 
 // "claude-opus-5-5[1m]" is claude-opus-5-5 with a longer context, and lanes differ on writing it.
 const baseModel = (m) => String(m).replace(/\[[^\]]*\]$/, '');
-// Do two names mean one model? Writers differ on case, dots, "-thinking" and how much version they
-// give: "muse-spark", "muse-spark-1.3" and "muse-spark-1-3" are one.
-const plain = (m) => baseModel(m).toLowerCase().replace(/\./g, '-').replace(/-thinking$/, '');
-const sameModel = (a, b) => a === b || a.startsWith(`${b}-`) || b.startsWith(`${a}-`);
+// One spelling per model: writers differ on case, dots, "-thinking" and a release date at the end.
+const plain = (m) => baseModel(m).toLowerCase().replace(/\./g, '-').replace(/-thinking$/, '').replace(/-\d{8}$/, '');
+// Which model a name stands for among the names of one day. "gpt-5" and "gpt-5-mini" are two models,
+// but a name with no version ("muse-spark") could be any version of it, so they are weighed together.
+const modelKey = (name, names) => names.find((n) => !/\d/.test(n) && (name === n || name.startsWith(`${n}-`))) || name;
 const isRollup = (r) => r.status === 'session_rollup' || String(r.request_id).startsWith('rollup:');
 const sum = (rows) => rows.reduce((s, r) => s + r.tokens, 0);
 const groupBy = (rows, key) => {
@@ -72,21 +73,20 @@ export function markDuplicates(rows, extraLanes = {}) {
   // A session total's request id ends with its session id; two turns that merely match in size do not.
   keepFirst(groupBy(left(), (r) => (r.session_id && r.tokens && String(r.request_id).endsWith(r.session_id) && !dailyMachine(r.lane) && !machine(r)
     ? JSON.stringify([r.session_id, baseModel(r.model), r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write, r.cost_nano]) : null)), (a, b) => b.lane.length - a.lane.length);
-  // Live turns against the daily for the same machine and counter.
-  const live = groupBy(left(), (r) => (!dailyMachine(r.lane) && machine(r) ? JSON.stringify([machine(r), family(r)]) : null));
-  const daily = groupBy(left(), (r) => (dailyMachine(r.lane) ? JSON.stringify([dailyMachine(r.lane), family(r)]) : null));
-  for (const [k, d] of daily) {
-    const l = live.get(k);
-    if (!l) continue;
-    const [name, fam] = JSON.parse(k);
-    // Live Antigravity turns are local estimates of part of the day; its daily is the fuller count.
-    const liveWins = fam !== 'antigravity' && sum(l) >= LIVE_COVERS * sum(d);
-    const [kept, dropped] = liveWins ? [l, d] : [d, l];
-    // A model the kept side never saw is missing from it, not repeated, so it still counts. Antigravity
-    // is all or nothing: its live lane and its daily name the same models too differently to match.
-    const seen = [...new Set(kept.map((r) => plain(r.model)))];
-    const repeated = (r) => fam === 'antigravity' || seen.some((m) => sameModel(m, plain(r.model)));
-    for (const r of dropped.filter(repeated)) marks.set(r.id, `${liveWins ? 'live' : 'daily'}:${name}`);
+  // Live turns against the daily, model by model: each model counts from the side that holds more of it.
+  // Antigravity is weighed whole and always from the daily: its live turns are local estimates of part
+  // of the day, and the two name the same models too differently to match.
+  const sided = left().map((r) => ({ r, name: dailyMachine(r.lane) || machine(r), isDaily: !!dailyMachine(r.lane) })).filter((x) => x.name);
+  for (const side of groupBy(sided, (x) => JSON.stringify([x.name, family(x.r)])).values()) {
+    const whole = family(side[0].r) === 'antigravity';
+    const names = [...new Set(side.map((x) => plain(x.r.model)))].sort((a, b) => a.length - b.length);
+    for (const g of groupBy(side, (x) => (whole ? '' : modelKey(plain(x.r.model), names))).values()) {
+      const d = g.filter((x) => x.isDaily).map((x) => x.r);
+      const l = g.filter((x) => !x.isDaily).map((x) => x.r);
+      if (!d.length || !l.length) continue;
+      const liveWins = !whole && sum(l) >= LIVE_COVERS * sum(d);
+      for (const r of liveWins ? d : l) marks.set(r.id, `${liveWins ? 'live' : 'daily'}:${g[0].name}`);
+    }
   }
   return marks;
 }
