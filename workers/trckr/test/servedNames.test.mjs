@@ -7,13 +7,14 @@ import { clock, fixtureFetch, freshStore } from './helpers.mjs';
 const M = { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_read_tokens: 1_000_000 };
 const price = (store, model, at = '2026-05-25T12:00:00Z', o = {}) => priceTurn(store, { ...M, model, at, ...o });
 
-test("Antigravity's internal names price as Gemini 3.5 Flash, only in the months checked", async () => {
+test("Antigravity's internal names price as Gemini 3.5 Flash, only on the days checked", async () => {
   const store = freshStore();
   for (const model of ['gemini-3-flash-a', 'gemini-3-flash-b']) {
     const p = await price(store, model, undefined, { provider: 'google' });
     assert.equal(p.cost_usd, 10.65);
     assert.match(p.price.basis, /internal name for Gemini 3\.5 Flash; .*Google Cloud rate/);
-    assert.equal((await price(store, model, '2026-08-01T12:00:00Z')).status, 'unpriced');
+    assert.equal((await price(store, model, '2026-07-13T23:00:00Z')).status, 'priced');
+    for (const at of ['2026-05-19T12:00:00Z', '2026-07-14T12:00:00Z']) assert.equal((await price(store, model, at)).status, 'unpriced', at);
   }
 });
 
