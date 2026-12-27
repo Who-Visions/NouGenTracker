@@ -65,8 +65,8 @@ export function builtBurnedText(b) {
 
 const total = (counts) => Object.values(counts || {}).reduce((a, n) => a + n, 0);
 
-export async function builtBurned(store, owner, session_id) {
-  const [tot] = await store.usage(owner, { group_by: 'session', session_id });
+export async function builtBurned(store, owner, session_id, { cache } = {}) {
+  const [tot] = await store.usage(owner, { group_by: 'session', session_id, cache });
   // Counts and total come from the full aggregate; the receipt list stays capped for display.
   const receipts = await store.listReceipts(owner, session_id);
   const counts = (await store.receiptCounts(owner, [session_id]))[session_id] || {};

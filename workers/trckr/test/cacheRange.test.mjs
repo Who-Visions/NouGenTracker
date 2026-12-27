@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { builtBurned } from '../src/builtburned.js';
 import { checkCacheRange, viewRow } from '../src/cacheRange.js';
 import { priceTurn } from '../src/engine.js';
 import { refreshAll } from '../src/pricing/pool.js';
@@ -24,6 +25,7 @@ test('a Muse turn needs both ends, and they must be possible', () => {
   assert.throws(() => checkCacheRange({ ...MUSE, ...RANGE, cache_read_high_tokens: 1_000_001 }), /whole input/);
   assert.throws(() => checkCacheRange({ ...MUSE, ...RANGE, cache_read_low_tokens: -1 }), /whole number/);
   assert.throws(() => checkCacheRange({ ...MUSE, ...RANGE, cache_read_low_tokens: 1.5 }), /whole number/);
+  assert.throws(() => checkCacheRange({ ...MUSE, input_tokens: 10, cache_read_tokens: -10 }), /need both/);
   checkCacheRange({ ...MUSE, ...RANGE });
   // A split that was already taken out of the input counts toward the same whole.
   checkCacheRange({ ...MUSE, input_tokens: 100_000, cache_read_tokens: 900_000, ...RANGE });
@@ -46,6 +48,13 @@ test('a ranged turn is priced at both ends', async () => {
   near(p.cache_range.high_hit_rate, 0.9);
 });
 
+test('the low end costs exactly what a turn sent with that split costs', async () => {
+  const store = await loaded();
+  const ranged = await priceTurn(store, { ...MUSE, input_tokens: 4, cache_read_low_tokens: 3, cache_read_high_tokens: 4 });
+  const split = await priceTurn(store, { ...MUSE, input_tokens: 1, cache_read_tokens: 3 });
+  assert.equal(ranged.cost_cache_low_nano, String(split.cost_nano));
+});
+
 test('usage reads either end, and the cold total is the same in both', async () => {
   const store = await loaded();
   const save = async (id, t) => store.recordTurn('dave', { lane: 'muse', request_id: id, session_id: 's' }, await priceTurn(store, t));
@@ -57,6 +66,7 @@ test('usage reads either end, and the cold total is the same in both', async () 
   assert.equal(low.cache_read, 1_100_000);
   assert.equal(plain.cache_read, high.cache_read, 'high is the default');
   assert.equal(high.total_tokens, low.total_tokens);
+  near((await builtBurned(store, 'dave', 's', { cache: 'low' })).burned.usd, 1.29);
   near(high.cost_usd, 0.96);
   near(low.cost_usd, 1.29);
   near(high.cost_usd + high.cache_savings_usd, low.cost_usd + low.cache_savings_usd);

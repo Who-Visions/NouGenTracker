@@ -7,6 +7,8 @@ const MUSE = /^(meta[-/])?muse-/i;
 const META = new Set(['', 'unknown', 'meta', 'meta-app', 'meta-ai', 'muse', 'muse-spark']);
 const LOW = 'cache_read_low_tokens';
 const HIGH = 'cache_read_high_tokens';
+// Counted the way the engine stores them, so a negative field cannot cancel a real one out.
+const count = (v) => Math.max(0, Math.trunc(Number(v) || 0));
 const sent = (v) => v !== undefined && v !== null;
 
 // Another provider serving Muse (OpenRouter) measures the cache itself, so it is not asked for a range.
@@ -20,7 +22,7 @@ export function cacheView(v) {
 
 // Throws, naming the fix, unless the turn's cache range is complete and possible.
 export function checkCacheRange(t) {
-  const prompt = (Number(t.input_tokens) || 0) + (Number(t.cache_read_tokens) || 0);
+  const prompt = count(t.input_tokens) + count(t.cache_read_tokens);
   const [low, high] = [t[LOW], t[HIGH]];
   if (!sent(low) && !sent(high)) {
     if (!needsRange(t) || prompt === 0) return;

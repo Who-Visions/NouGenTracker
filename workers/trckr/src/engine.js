@@ -189,12 +189,13 @@ export async function priceTurn(store, turn) {
   const savedNano = t.cache_read_tokens && price.band.cache_read !== null
     ? costNano(t.cache_read_tokens, price.band.input) - costNano(t.cache_read_tokens, price.band.cache_read)
     : 0n;
-  // The same turn if only the low end was read from cache: the difference was fresh input.
+  // The same turn if only the low end was read from cache: the difference was fresh input. Both
+  // parts are priced whole, so it matches a turn sent with that split to the nano-dollar.
   if (ranged) {
     const { input, cache_read } = price.band;
     const at = (tokens, rate) => (tokens ? costNano(tokens, rate) ?? 0n : 0n);
-    const gap = t.cache_read_high_tokens - t.cache_read_low_tokens;
-    const lowCost = total + at(gap, input) - at(gap, cache_read);
+    const [low, high] = [t.cache_read_low_tokens, t.cache_read_high_tokens];
+    const lowCost = total - at(t.input_tokens, input) - at(high, cache_read) + at(t.input_tokens + high - low, input) + at(low, cache_read);
     base.cost_cache_low_nano = lowCost.toString();
     base.savings_cache_low_nano = (cache_read === null ? 0n : at(t.cache_read_low_tokens, input) - at(t.cache_read_low_tokens, cache_read)).toString();
     Object.assign(base.cache_range, { low_cost_usd: nanoToUsd(lowCost), high_cost_usd: nanoToUsd(total) });

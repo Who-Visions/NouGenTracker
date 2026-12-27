@@ -361,7 +361,7 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
       if (!turns.length) return ok(`No turns recorded for session ${a.session_id}.`, { session_id: a.session_id, turns: [], totals: null });
       const lines = [!tot ? `Session ${a.session_id}: its rows are repeats of usage counted elsewhere (${[...new Set(turns.map((t) => t.duplicate_of).filter(Boolean))].join(', ')}).` : `Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}${estText(tot)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
       for (const t of turns.slice(0, 25)) lines.push(`  ${eastern(t.at)}  ${t.model}  ${n(t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens)} in / ${n(t.output_tokens)} out  ${t.status === 'local' ? '$0 local' : usd(t.cost_usd)}${t.accounting === 'verified' ? '' : ` ${t.accounting}`}`);
-      const bb = await builtBurned(store, tenant, a.session_id);
+      const bb = await builtBurned(store, tenant, a.session_id, { cache });
       lines.splice(1, 0, `Built vs burned: ${bb.text}.`);
       return ok(lines.join('\n'), { session_id: a.session_id, cache, totals: tot || null, turns, built_burned: bb });
     },
