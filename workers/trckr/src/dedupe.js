@@ -83,7 +83,7 @@ export function markDuplicates(rows, extraLanes = {}, inDay = () => true) {
   // Only while the lane it was copied from still has that day, so the usage never drops out altogether.
   for (const r of rows) {
     const day = r.lane === COPIED_DAILY.lane && COPIED_DAILY.id.exec(r.request_id)?.[1];
-    if (day && rows.some((o) => o.lane === COPIED_DAILY.of && o.tokens > 0 && easternDay(new Date(o.at)) === day)) marks.set(r.id, `copy:${COPIED_DAILY.of}`);
+    if (day && rows.some((o) => o.lane === COPIED_DAILY.of && family(o) === 'meta' && o.tokens > 0 && easternDay(new Date(o.at)) === day)) marks.set(r.id, `copy:${COPIED_DAILY.of}`);
   }
   // The same request under two lane names of one machine: keep the fuller row, then the tool's own lane.
   const own = (r) => (r.lane.endsWith('-claude-code') ? 0 : 1);

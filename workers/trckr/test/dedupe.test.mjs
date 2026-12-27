@@ -367,6 +367,8 @@ test('htch-runtime days that are not copies, or have nothing to stand in for the
   }
   muse(d1, 'htch-runtime', '2026-11-20');
   muse(d1, 'meta-app', '2026-11-20', { input_tokens: 0, cost_nano: 0 });
+  muse(d1, 'htch-runtime', '2026-11-22');
+  muse(d1, 'meta-app', '2026-11-22', { provider: 'openai', model: 'gpt-5.5' });
   await dedupe(store);
-  assert.equal(await total(store), 7);
+  assert.equal(await total(store), 9);
 });
