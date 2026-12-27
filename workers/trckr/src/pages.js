@@ -130,7 +130,8 @@ header.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom
 .brand small{display:block;font-size:12px;font-weight:500;color:var(--muted);letter-spacing:.04em}
 nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
 nav a,.pill{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--glass);color:var(--ink);text-decoration:none;font-size:13px}
-nav a.on{background:var(--gold);color:#1d1503;border-color:var(--gold);font-weight:650}
+nav a.on,.cachepick a.on{background:var(--gold);color:#1d1503;border-color:var(--gold);font-weight:650}
+.cachepick{display:flex;align-items:center;gap:8px;margin-top:16px;color:var(--muted);font-size:13px}.cachepick a{padding:8px 16px;border-radius:999px;border:1px solid var(--line);color:var(--ink);text-decoration:none}
 .live{width:8px;height:8px;border-radius:50%;background:var(--track);box-shadow:0 0 0 0 rgba(46,230,166,.6);animation:pulse 2s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 8px rgba(46,230,166,0)}100%{box-shadow:0 0 0 0 rgba(46,230,166,0)}}
 .trk{color:var(--track)}h2.trk{color:var(--track);display:flex;align-items:center;gap:10px}
@@ -224,7 +225,7 @@ function priceRows(models, today) {
   return rows.join('');
 }
 
-export function boardView({ base, user, pools, usage, turns, days, sample }) {
+export function boardView({ base, user, pools, usage, turns, days, cache = 'high', sample }) {
   const today = new Date().toISOString().slice(0, 10);
   const live = pools.filter((p) => p.snapshot);
   const modelCount = live.reduce((n, p) => n + p.snapshot.models.length, 0);
@@ -234,9 +235,9 @@ export function boardView({ base, user, pools, usage, turns, days, sample }) {
 <div class="stat"><span>Spend today</span><strong>${money(t?.cost_usd ?? 0)}</strong><small>Eastern day</small></div>
 <div class="stat trk"><span>Turns today</span><strong>${tok(t?.turns ?? 0)}</strong><small>${tok(t?.local ?? 0)} local, ${tok(t?.unpriced ?? 0)} unpriced</small></div>
 <div class="stat trk"><span>Tokens today</span><strong>${tok(t?.total_tokens ?? 0)}</strong><small>${tok(t?.output ?? 0)} out</small></div>
-<div class="stat trk"><span>Cache hit rate</span><strong>${pct(t?.cache_hit_rate)}</strong><small>target 95%</small></div>
+<div class="stat trk"><span>Cache hit rate</span><strong>${pct(t?.cache_hit_rate)}</strong><small>${t?.cache_ranged_turns ? `${pct(t.cache_hit_rate_low)} low, ${pct(t.cache_hit_rate_high)} high` : 'target 95%'}</small></div>
 <div class="stat"><span>Cache saved</span><strong>${money(t?.cache_savings_usd ?? 0)}</strong><small>vs. fresh input</small></div>
-</div>`
+</div><div class="cachepick" role="group" aria-label="Cache reading"><span>Cache reading</span>${['high', 'low'].map((v) => `<a href="/?cache=${v}"${v === cache ? ' class="on" aria-current="true"' : ''}>${v === 'high' ? 'High' : 'Low'}</a>`).join('')}</div>`
     : `<div class="stats">
 <div class="stat trk"><span>Providers read</span><strong>${live.length} of ${pools.length}</strong><small>from their own pages</small></div>
 <div class="stat"><span>Models priced</span><strong>${tok(modelCount)}</strong><small>with cache tiers</small></div>

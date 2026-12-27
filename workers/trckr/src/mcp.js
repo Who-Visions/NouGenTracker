@@ -4,7 +4,7 @@
 import { normalizeModel, fmtUsd, modelCandidates } from './pricing/core.js';
 import { SOURCES, refreshAll } from './pricing/pool.js';
 import { priceTurn, resolvePrice } from './engine.js';
-import { estimateMuseCache } from './museCache.js';
+import { CACHE_VIEWS, cacheView, checkCacheRange, viewRow } from './cacheRange.js';
 import { eastern } from './pages.js';
 import { sha256b64u } from './auth.js';
 import { createBudgets, budgetText } from './budget.js';
@@ -24,12 +24,16 @@ const TURN_PROPS = {
   input_tokens: { type: 'integer', minimum: 0, description: 'Uncached input tokens' },
   output_tokens: { type: 'integer', minimum: 0, description: 'Output tokens, reasoning included' },
   cache_read_tokens: { type: 'integer', minimum: 0, description: 'Tokens read from the prompt cache' },
+  cache_read_low_tokens: { type: 'integer', minimum: 0, description: 'Low end of the cache read, when the provider reports none: only what the turn chain proves was re-read (the smaller of this input and the previous one, per agent). Required with cache_read_high_tokens on every Muse turn that is saved.' },
+  cache_read_high_tokens: { type: 'integer', minimum: 0, description: 'High end of the cache read: the low end plus the context an agent inherited before its first turn. This is the headline cache figure. Both ends are parts of the whole input (input_tokens + cache_read_tokens), so low <= high <= whole input.' },
   cache_write_5m_tokens: { type: 'integer', minimum: 0, description: 'Tokens written to a 5 minute cache (OpenAI cache writes go here)' },
   cache_write_1h_tokens: { type: 'integer', minimum: 0, description: 'Tokens written to a 1 hour cache' },
   reasoning_tokens: { type: 'integer', minimum: 0, description: 'Reasoning tokens, informational (already inside output)' },
-  cache_estimated: { type: 'boolean', description: 'Set true when the cache split was computed by the sender, not measured from the provider (e.g. Muse: the runtime reports input/output per turn but no cache breakdown, so the repeated prefix is the cache read and the growth since the previous turn is fresh input). Rates stay live either way; the flag labels the split, never the price.' },
+  cache_estimated: { type: 'boolean', description: 'Set true when the cache split was computed by the sender, not measured from the provider (set for you when cache_read_low_tokens and cache_read_high_tokens differ). Rates stay live either way; the flag labels the split, never the price.' },
   at: { type: 'string', description: 'When the turn ran (ISO 8601). Defaults to now; picks the dated price that applied then.' },
 };
+
+const CACHE_PROP = { type: 'string', enum: CACHE_VIEWS, default: 'high', description: 'Which end of an estimated cache range to read (Muse). high: the headline figure. low: only what the turn chain proves. Rows with a measured cache read the same either way.' };
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
@@ -58,7 +62,7 @@ export const TOOLS = [
   {
     name: 'trckr_record_turn',
     title: 'Record a turn',
-    description: 'Save one turn to the ledger and return its cost. Idempotent: the same lane + request_id updates in place. Use for sessions that report usage per turn. accounting says how far the numbers can be trusted: verified (provider-reported usage, the default when a request_id is sent), estimated (tokens counted locally, e.g. a chat app that cannot see its own usage; may omit request_id and carry a cost range and the fields with no telemetry). An estimate returns a receipt_id; send the provider-reported usage later as a verified turn with reconciles=<receipt_id> to replace it in place (never counted twice).',
+    description: 'Save one turn to the ledger and return its cost. Idempotent: the same lane + request_id updates in place. Use for sessions that report usage per turn. accounting says how far the numbers can be trusted: verified (provider-reported usage, the default when a request_id is sent), estimated (tokens counted locally, e.g. a chat app that cannot see its own usage; may omit request_id and carry a cost range and the fields with no telemetry). An estimate returns a receipt_id; send the provider-reported usage later as a verified turn with reconciles=<receipt_id> to replace it in place (never counted twice). A Muse turn is refused unless it carries both cache_read_low_tokens and cache_read_high_tokens; re-send an old one with both to correct it in place.',
     inputSchema: {
       type: 'object',
       required: ['model', 'lane'],
@@ -81,7 +85,7 @@ export const TOOLS = [
     name: 'trckr_session',
     title: 'Session ledger',
     description: 'Per-turn ledger and totals for one session: tokens, cost, cache hit rate and savings per turn, plus built vs burned (what it spent against the receipts it left).',
-    inputSchema: { type: 'object', required: ['session_id'], properties: { session_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 } } },
+    inputSchema: { type: 'object', required: ['session_id'], properties: { session_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 }, cache: CACHE_PROP } },
     annotations: { title: 'Session ledger', ...READ },
   },
   {
@@ -97,6 +101,7 @@ export const TOOLS = [
         days: { type: 'integer', minimum: 1, maximum: 366, description: 'Shortcut for since = now minus N days' },
         lane: { type: 'string' },
         session_id: { type: 'string' },
+        cache: CACHE_PROP,
       },
     },
     annotations: { title: 'Usage and spend', ...READ },
@@ -207,6 +212,8 @@ export const MAX_TENANT_KEYS = 10;
 const ok = (text, structured) => ({ content: [{ type: 'text', text }], structuredContent: structured });
 // " ($X billed, $Y estimated ($lo to $hi))" when part of a total is an estimate; nothing otherwise.
 const estText = (x) => (x.estimated_cost_usd ? ` (${fmtUsd(x.billed_cost_usd)} billed, ${fmtUsd(x.estimated_cost_usd)} estimated, ${fmtUsd(x.estimated_low_usd)} to ${fmtUsd(x.estimated_high_usd)})` : '');
+const share = (v) => (v === null || v === undefined ? 'n/a' : `${(v * 100).toFixed(1)}%`);
+const rangeText = (c) => `Cache range: ${share(c.low_hit_rate)} low${c.low_cost_usd === undefined ? '' : ` (${fmtUsd(c.low_cost_usd)})`}, ${share(c.high_hit_rate)} high${c.high_cost_usd === undefined ? '' : ` (${fmtUsd(c.high_cost_usd)})`}. Shown at the ${c.view} end.`;
 const fail = (text) => ({ content: [{ type: 'text', text }], isError: true });
 const usd = (v) => (v === null || v === undefined ? 'unpriced' : fmtUsd(v));
 const n = (v) => Number(v || 0).toLocaleString('en-US');
@@ -236,6 +243,7 @@ function turnText(p) {
         : `${p.price.display}: ${usd(p.cost_usd)}${p.status === 'partial' ? ` (no published rate for ${p.unpriced_components.join(', ')})` : ''}`;
   const lines = [head, `Tokens: ${n(t.input)} in, ${n(t.cache_read)} cache read, ${n(t.cache_write_5m + t.cache_write_1h)} cache write, ${n(t.output)} out (${n(p.total_tokens)} total)`];
   if (p.turn.cache_estimated) lines.push('Cache split estimated, not provider-measured.');
+  if (p.cache_range) lines.push(rangeText({ ...p.cache_range, view: 'high' }));
   if (p.cache_hit_rate !== null) lines.push(`Cache hit rate ${(p.cache_hit_rate * 100).toFixed(1)}%${p.cache_savings_usd ? `, saved ${usd(p.cache_savings_usd)}` : ''}`);
   if (p.components && Object.keys(p.components).length)
     lines.push(`Breakdown: ${Object.entries(p.components).map(([k, c]) => `${k} ${usd(c.usd)}`).join(', ')}`);
@@ -294,11 +302,12 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
     async trckr_record_turn(a) {
       let meta;
       try {
+        checkCacheRange(a);
         meta = accountingMeta(a, { lane: a.lane, request_id: a.request_id || null, session_id: a.session_id, client: a.client });
       } catch (err) {
         return fail(String(err?.message || err));
       }
-      const p = await priceTurn(store, await estimateMuseCache(store, tenant, a));
+      const p = await priceTurn(store, a);
       let rec;
       try {
         rec = await store.recordTurn(tenant, meta, p);
@@ -314,7 +323,7 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
         const { retained, ...ids } = rec;
         return ok(text, { ...r, ...ids, retained: true, confidence: confidence(rec.accounting, r.unknown), budget });
       }
-      const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
+      const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cache_range?.low_cost_usd ?? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
       const acct = `${rec.accounting}${rec.accounting === 'estimated' ? `, receipt ${rec.receipt_id}` : ''}${meta.unknown.length ? `, no telemetry for ${meta.unknown.join(', ')}` : ''}`;
       return ok(`Recorded on ${a.lane} (${acct}).\n${turnText(p)}${budget ? `\n${budgetText(budget)}` : ''}`, { ...p, ...rec, unknown: meta.unknown, confidence: confidence(rec.accounting, meta.unknown), ...range, budget });
     },
@@ -346,21 +355,23 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
     },
 
     async trckr_session(a) {
-      const turns = await store.listTurns(tenant, { session_id: a.session_id, limit: a.limit || 50 });
-      const [tot] = await store.usage(tenant, { group_by: 'session', session_id: a.session_id });
+      const cache = cacheView(a.cache);
+      const turns = (await store.listTurns(tenant, { session_id: a.session_id, limit: a.limit || 50 })).map((r) => viewRow(r, cache));
+      const [tot] = await store.usage(tenant, { group_by: 'session', session_id: a.session_id, cache });
       if (!turns.length) return ok(`No turns recorded for session ${a.session_id}.`, { session_id: a.session_id, turns: [], totals: null });
       const lines = [!tot ? `Session ${a.session_id}: its rows are repeats of usage counted elsewhere (${[...new Set(turns.map((t) => t.duplicate_of).filter(Boolean))].join(', ')}).` : `Session ${a.session_id}: ${tot.turns} turns, ${usd(tot.cost_usd)}${estText(tot)}, ${n(tot.total_tokens)} tokens, cache hit ${tot.cache_hit_rate === null ? 'n/a' : `${(tot.cache_hit_rate * 100).toFixed(1)}%`}, saved ${usd(tot.cache_savings_usd)}`];
       for (const t of turns.slice(0, 25)) lines.push(`  ${eastern(t.at)}  ${t.model}  ${n(t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens)} in / ${n(t.output_tokens)} out  ${t.status === 'local' ? '$0 local' : usd(t.cost_usd)}${t.accounting === 'verified' ? '' : ` ${t.accounting}`}`);
       const bb = await builtBurned(store, tenant, a.session_id);
       lines.splice(1, 0, `Built vs burned: ${bb.text}.`);
-      return ok(lines.join('\n'), { session_id: a.session_id, totals: tot || null, turns, built_burned: bb });
+      return ok(lines.join('\n'), { session_id: a.session_id, cache, totals: tot || null, turns, built_burned: bb });
     },
 
     async trckr_usage(a) {
       const group_by = a.group_by || 'model';
       const since = sinceFrom(a, 7);
-      const rows = await store.usage(tenant, { group_by, since, until: a.until, lane: a.lane, session_id: a.session_id });
-      const scope = { since, until: a.until, lane: a.lane, session_id: a.session_id };
+      const cache = cacheView(a.cache);
+      const scope = { since, until: a.until, lane: a.lane, session_id: a.session_id, cache };
+      const rows = await store.usage(tenant, { group_by, ...scope });
       const dup = await store.duplicates(tenant, scope);
       const none = { turns: 0, tokens: 0, cost_usd: 0 };
       const [left_out, counted_elsewhere] = a.lane ? [none, dup] : [dup, none];
@@ -371,11 +382,15 @@ export function createMcp({ store, tenant, fleet = true, fetchImpl, canRefresh =
         return { ...s, turns: s.turns + x.turns, tokens: s.tokens + x.total_tokens, saved: s.saved + x.cache_savings_usd };
       }, { turns: 0, tokens: 0, saved: 0, ...Object.fromEntries(SUMS.map((f) => [f, 0])) });
       const lines = [`${total.turns} turns, ${usd(Math.round(total.cost_usd * 1e9) / 1e9)}${estText(total)}, ${n(total.tokens)} tokens since ${since ? eastern(since) : 'the start'}. Cache saved ${usd(total.saved)}.`];
+      const add = (f) => rows.reduce((s, x) => s + x[f], 0);
+      const prompt = add('input') + add('cache_read') + add('cache_write');
+      const cache_range = { view: cache, turns: add('cache_ranged_turns'), low_hit_rate: prompt ? add('cache_read_low') / prompt : null, high_hit_rate: prompt ? add('cache_read_high') / prompt : null, low_cost_usd: add('cost_cache_low_usd'), high_cost_usd: add('cost_cache_high_usd') };
+      if (cache_range.turns) lines.push(rangeText(cache_range));
       if (left_out.turns) lines.push(`Counted once: ${n(left_out.turns)} repeated rows (${usd(left_out.cost_usd)}, ${n(left_out.tokens)} tokens) are left out.`);
       if (counted_elsewhere.turns) lines.push(`This is everything ${a.lane} recorded. The all-lane total counts ${n(counted_elsewhere.turns)} of these rows (${usd(counted_elsewhere.cost_usd)}, ${n(counted_elsewhere.tokens)} tokens) under another lane.`);
       if (untimed.rows) lines.push(`Part days count live turns only: ${n(untimed.rows)} daily rows (${usd(untimed.cost_usd)}, ${n(untimed.tokens)} tokens) cover those whole days and have no time of day. Start and end at midnight Eastern for full-day totals.`);
       for (const x of rows.slice(0, 40)) lines.push(`  ${x.key}: ${usd(x.cost_usd)}${estText(x)}, ${x.turns} turns, ${n(x.total_tokens)} tokens, hit ${x.cache_hit_rate === null ? 'n/a' : `${(x.cache_hit_rate * 100).toFixed(1)}%`}${x.unpriced ? `, ${x.unpriced} unpriced` : ''}${x.local ? `, ${x.local} local` : ''}`);
-      return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, totals: total, left_out, counted_elsewhere, untimed, rows });
+      return ok(lines.join('\n'), { group_by, since: since || null, until: a.until || null, cache_range, totals: total, left_out, counted_elsewhere, untimed, rows });
     },
 
     async trckr_pools() {
