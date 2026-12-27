@@ -19,6 +19,10 @@ resolves at runtime, in this order:
 4. what the box itself says (git config, hostname),
 5. ``standalone`` / ``None``: a fresh clone routes only to itself.
 
+One exception: a clone's own ``git config nougen.machine`` / ``nougen.agent``
+comes before the mesh file. The file names the whole box, and two clones on one
+box can be two lanes. The relay's records and commit hook use the same order.
+
 ``<home>`` is the runtime home: ``NOUGEN_ROOT``, else ``~/.nougen``.
 """
 from __future__ import annotations
@@ -27,6 +31,7 @@ import contextlib
 import contextvars
 import hashlib
 import json
+import locale
 import os
 import re
 import shutil
@@ -89,7 +94,7 @@ def config_path() -> Path:
 
 def _read_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_bytes())  # bytes: json also reads UTF-16 and a BOM, as Windows tools write
     except (OSError, ValueError):
         return None
 
@@ -123,16 +128,54 @@ def _slug(value: str, pattern: re.Pattern = _NODE_RE) -> str:
     return s[:32]
 
 
+def _text(raw: Optional[bytes]) -> str:
+    """A child's output as text: UTF-8, or this box's own encoding when it is not UTF-8.
+
+    ``text=True`` alone reads it in the Windows code page, which garbles UTF-8 and
+    loses the whole output when one byte has no meaning there."""
+    data = raw or b""
+    try:
+        out = data.decode("utf-8")
+    except UnicodeDecodeError:
+        out = data.decode(locale.getpreferredencoding(False), "replace")
+    return out.replace("\r\n", "\n")
+
+
+def _run(argv: List[str], *, stdin: str = "", env: Optional[Dict[str, str]] = None,
+         **kw: Any) -> "subprocess.CompletedProcess[str]":
+    """``subprocess.run`` with text output. Python children are told to write UTF-8."""
+    env = dict(os.environ if env is None else env, PYTHONIOENCODING="utf-8")
+    if stdin:
+        kw["input"] = stdin.encode("utf-8")
+    r = subprocess.run(argv, capture_output=True, env=env, **kw)
+    return subprocess.CompletedProcess(r.args, r.returncode, _text(r.stdout), _text(r.stderr))
+
+
 # ---------------------------------------------------------------- identity
 def _git_config(key: str) -> str:
     git = shutil.which("git")
     if not git:
         return ""
     try:
-        out = subprocess.run([git, "config", "--get", key], capture_output=True, text=True, timeout=5)
+        out = _run([git, "config", "--get", key], timeout=5)
     except (OSError, subprocess.SubprocessError):
         return ""
     return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def _identity(key: str) -> str:
+    """``identity.<key>`` from the mesh file, or "" for a saved placeholder."""
+    value = str(_section("identity").get(key) or "").strip()
+    return "" if value in ("unknown-agent", "unknown-machine") else value
+
+
+def _box_name() -> str:
+    """The hostname without a suffix the local network added to it."""
+    host = _hostname()
+    for suffix in (".local", ".lan", ".home", ".internal", ".localdomain"):
+        if host.lower().endswith(suffix) and len(host) > len(suffix):
+            return host[:-len(suffix)]
+    return host
 
 
 def _hostname() -> str:
@@ -186,12 +229,12 @@ def node() -> str:
 
 
 def machine() -> str:
-    v = _env("NOUGEN_MACHINE") or str(_section("identity").get("machine") or "") or _git_config("nougen.machine")
-    return _slug(v or _hostname()) or "unknown-machine"
+    v = _env("NOUGEN_MACHINE") or _git_config("nougen.machine") or _identity("machine")
+    return _slug(v or _box_name()) or "unknown-machine"
 
 
 def agent() -> str:
-    v = _env("NOUGEN_AGENT") or str(_section("identity").get("agent") or "") or _git_config("nougen.agent")
+    v = _env("NOUGEN_AGENT") or _git_config("nougen.agent") or _identity("agent")
     return v.strip() or "unknown-agent"
 
 
@@ -254,6 +297,9 @@ def endpoint(service: str, at: Optional[str] = None) -> Optional[str]:
     if isinstance(eps, dict) and eps.get(service):
         return str(eps[service]).rstrip("/")
     door = ingress()
+    if door and not _NODE_RE.match(target):
+        # It becomes part of the address the token is sent to, so "../x" or "x?y" must not.
+        raise MeshError(f"{at!r} is not a node name")
     return f"{door}/{target}/{service}" if door else None
 
 
@@ -414,9 +460,8 @@ def _call_python(spec: Dict[str, Any], args: Dict[str, Any], timeout: float) -> 
         ref = spec.get("server") if kind == "mcp" else spec.get("entry")
         if not ref:
             raise MeshError(f"{spec['repo']}.{spec['name']}: manifest names no {'server' if kind == 'mcp' else 'entry'}")
-        out = subprocess.run([py, "-c", _PY_RUNNER, kind, ref, spec.get("tool") or spec["name"]],
-                             input=json.dumps(args), capture_output=True,
-                             text=True, cwd=str(d), env=env, timeout=timeout)
+        out = _run([py, "-c", _PY_RUNNER, kind, ref, spec.get("tool") or spec["name"]],
+                   stdin=json.dumps(args), cwd=str(d), env=env, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise MeshError(f"{spec['repo']}.{spec['name']}: timed out after {timeout:.0f}s") from exc
     if out.returncode != 0:
@@ -442,7 +487,13 @@ def _call_cli(spec: Dict[str, Any], args: Dict[str, Any], timeout: float) -> Any
         m = re.fullmatch(r"\{(\w+)(\?)?\}", str(part))
         if m:
             if m.group(1) in args and args[m.group(1)] is not None:
-                argv.append(str(args[m.group(1)]))
+                value = str(args[m.group(1)])
+                # The manifest picks the options; a caller only fills in values. "-5" and
+                # "- item" are values, and after a "--" the tool reads everything as one.
+                if re.match(r"--?[A-Za-z]", value) and "--" not in argv:
+                    raise MeshError(f"{spec['repo']}.{spec['name']}: {m.group(1)}={value!r} would be read "
+                                    "as an option (write a path as ./-name)")
+                argv.append(value)
             elif not m.group(2):
                 raise MeshError(f"{spec['repo']}.{spec['name']}: missing argument {m.group(1)!r}")
         else:
@@ -451,7 +502,7 @@ def _call_cli(spec: Dict[str, Any], args: Dict[str, Any], timeout: float) -> Any
         raise MeshError(f"{spec['repo']}.{spec['name']}: empty argv")
     exe = shutil.which(argv[0]) or argv[0]
     try:
-        out = subprocess.run([exe, *argv[1:]], capture_output=True, text=True, cwd=spec["repo_dir"], timeout=timeout)
+        out = _run([exe, *argv[1:]], cwd=spec["repo_dir"], timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise MeshError(f"{spec['repo']}.{spec['name']}: {exc}") from exc
     if out.returncode != 0:
@@ -477,6 +528,28 @@ class _TokenStaysHome(urllib.request.HTTPRedirectHandler):
         return new
 
 
+def _is_loopback(host: Optional[str]) -> bool:
+    return (host or "") in ("127.0.0.1", "localhost", "::1")
+
+
+def _handlers(url: str) -> list:
+    """A call to this box never goes through ``http_proxy``: the proxy may be another
+    machine, and it would get the token in clear."""
+    if _is_loopback(urllib.parse.urlsplit(url).hostname):
+        return [_TokenStaysHome, urllib.request.ProxyHandler({})]
+    return [_TokenStaysHome]
+
+
+def _token_safe(url: str) -> bool:
+    """A mesh token only rides over TLS, or over plain http to this box's loopback.
+
+    A mesh file pointing a service at http://<another host> must not leak it in clear."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme == "https" or _env("NOUGEN_MESH_ALLOW_CLEARTEXT_TOKEN") == "1":
+        return True  # the env switch is for a trusted LAN with no TLS in front
+    return parts.scheme == "http" and _is_loopback(parts.hostname)
+
+
 def _call_http(spec: Dict[str, Any], args: Dict[str, Any], at: Optional[str], timeout: float) -> Any:
     service = spec.get("service") or spec["repo"]
     base = endpoint(service, at)
@@ -487,7 +560,8 @@ def _call_http(spec: Dict[str, Any], args: Dict[str, Any], at: Optional[str], ti
     data = None
     headers = {"User-Agent": f"nougen-mesh/{MESH_VERSION}", "Accept": "application/json"}
     token = _env(f"NOUGEN_{service.upper().replace('-', '_')}_TOKEN") or _env("NOUGEN_MESH_TOKEN")
-    if token:
+    withheld = bool(token) and not _token_safe(url)
+    if token and not withheld:
         headers["Authorization"] = f"Bearer {token}"
     rpc = spec.get("rpc")
     if rpc:                                  # an MCP server over HTTP: JSON-RPC tools/call
@@ -504,11 +578,13 @@ def _call_http(spec: Dict[str, Any], args: Dict[str, Any], at: Optional[str], ti
         data = json.dumps(payload).encode()
         headers["Content-Type"] = "application/json"
     try:
-        opener = urllib.request.build_opener(_TokenStaysHome)
+        opener = urllib.request.build_opener(*_handlers(url))
         with opener.open(urllib.request.Request(url, data=data, headers=headers, method=method), timeout=timeout) as r:
             body = r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
-        raise MeshError(f"{spec['repo']}.{spec['name']}: HTTP {exc.code} from {service}") from exc
+        hint = (" (the token was not sent: this address is plain http to another machine; use https, or set "
+                "NOUGEN_MESH_ALLOW_CLEARTEXT_TOKEN=1 on a network you trust)") if withheld and exc.code in (401, 403) else ""
+        raise MeshError(f"{spec['repo']}.{spec['name']}: HTTP {exc.code} from {service}{hint}") from exc
     except (urllib.error.URLError, OSError) as exc:
         raise MeshError(f"{spec['repo']}.{spec['name']}: {service} not reachable ({exc})") from exc
     if rpc:
@@ -601,9 +677,11 @@ def setup(*, machine_name: Optional[str] = None, agent_name: Optional[str] = Non
     """
     path = config_path()
     try:
-        existing = path.read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        existing = ""
+        existing = path.read_bytes()
+    except FileNotFoundError:
+        existing = b""
+    except OSError as exc:      # there, but closed to us: not the same as empty
+        raise MeshError(f"cannot read {path}, so setup left it alone: {exc}") from exc
     if existing.strip() and not isinstance(_read_json(path), dict):
         # An unreadable file is somebody's config with a typo in it, not an empty one.
         if not force:
@@ -619,7 +697,11 @@ def setup(*, machine_name: Optional[str] = None, agent_name: Optional[str] = Non
     ignoring = _IGNORE_FILE.set(force)
     try:
         ident["machine"] = machine_name or ident.get("machine") or machine()
-        ident["agent"] = agent_name or ident.get("agent") or agent()
+        lane = agent_name or _identity("agent") or agent()
+        if lane == "unknown-agent":
+            ident.pop("agent", None)  # nobody named it, so there is nothing to save
+        else:
+            ident["agent"] = lane
         ident["node"] = node_name or ident.get("node") or node()
         with _repos_dir(repos_dir):
             for name, d in installed(near).items():
@@ -707,7 +789,7 @@ def _install(dest: str, pkg: Dict[str, Any], only: Optional[List[str]], near: Op
             out[name] = {"state": "would_clone", "path": str(target)}
             continue
         root.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run(["git", "clone", "--depth", "1", str(url), str(target)], capture_output=True, text=True)
+        r = _run(["git", "clone", "--depth", "1", str(url), str(target)])
         out[name] = {"state": "cloned" if r.returncode == 0 else "clone_failed", "path": str(target)}
         if r.returncode != 0:
             out[name]["error"] = (r.stderr or r.stdout).strip()[-300:]
@@ -715,8 +797,7 @@ def _install(dest: str, pkg: Dict[str, Any], only: Optional[List[str]], near: Op
         for name, row in out.items():
             p = Path(row.get("path") or "")
             if row["state"] in ("cloned", "present") and (p / "pyproject.toml").exists():
-                r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", str(p)],
-                                   capture_output=True, text=True)
+                r = _run([sys.executable, "-m", "pip", "install", "-q", "-e", str(p)])
                 row["deps"] = "ok" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-300:]
     return out
 
@@ -936,7 +1017,10 @@ def stop(names: Optional[List[str]] = None, near: Optional[str] = None) -> Dict[
             os.kill(pid, signal.SIGTERM)
             out[name] = "stopped"
         except OSError as exc:
-            out[name] = f"failed: {exc}"
+            if _pid_alive(pid):     # keep the record, or nothing could stop it later
+                out[name] = f"failed: {exc}"
+                continue
+            out[name] = "not_running"
         pidfile.unlink(missing_ok=True)
     return out
 
