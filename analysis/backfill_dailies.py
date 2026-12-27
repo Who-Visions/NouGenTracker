@@ -46,7 +46,8 @@ def turns_for(machine, day, doc):
             "cache_write_5m_tokens": tok["cache_creation"],
             "cache_write_1h_tokens": 0,
             "reasoning_tokens": tok["reasoning"],
-            "accounting": "verified",
+            # Muse's cache split is a real estimate; every other count is real, "(estimated)" label or not.
+            "accounting": "estimated" if "muse" in clean.lower() else "verified",
         }
         p = provider(clean)
         if p:

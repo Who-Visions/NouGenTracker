@@ -190,6 +190,19 @@ def _read_dailies(root: Path) -> List[Dict[str, Any]]:
     return records
 
 
+def count_in_full(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """Antigravity's counts are real, so its "(estimated)" label does not split
+    them off: they join the exact bucket. Muse's cache split is a real estimate
+    and stays apart. Same rule as countInFull in workers/trckr/src/history.js."""
+    labeled = [m.lower() for m in (rec.get("models") or {}) if "(estimated)" in m]
+    if (not any(k in m for m in labeled for k in ("gemini", "claude", "gpt"))
+            or any("muse" in m for m in labeled)):
+        return rec
+    exact, est = rec.get("exact") or {}, rec.get("estimated") or {}
+    full = {f: int(exact.get(f, 0) or 0) + int(est.get(f, 0) or 0) for f in BUCKET_FIELDS}
+    return {**rec, "exact": full, "estimated": {}}
+
+
 def fleet_summary(days: Optional[int] = None,
                   root: Path = DAILIES,
                   now: Optional[datetime] = None,
@@ -359,19 +372,6 @@ if __name__ == "__main__":
 # is reported as stale, not as a lane that did no work.
 
 CANONICAL_VERSION = "total_activity/v2"
-
-
-def count_in_full(rec: Dict[str, Any]) -> Dict[str, Any]:
-    """Antigravity's counts are real, so its "(estimated)" label does not split
-    them off: they join the exact bucket. Muse's cache split is a real estimate
-    and stays apart. Same rule as countInFull in workers/trckr/src/history.js."""
-    labeled = [m.lower() for m in (rec.get("models") or {}) if "(estimated)" in m]
-    if (not any(k in m for m in labeled for k in ("gemini", "claude", "gpt"))
-            or any("muse" in m for m in labeled)):
-        return rec
-    exact, est = rec.get("exact") or {}, rec.get("estimated") or {}
-    full = {f: int(exact.get(f, 0) or 0) + int(est.get(f, 0) or 0) for f in BUCKET_FIELDS}
-    return {**rec, "exact": full, "estimated": {}}
 
 
 def _bucket_split(rec: Dict[str, Any]) -> Tuple[Dict[str, int], Dict[str, int]]:
