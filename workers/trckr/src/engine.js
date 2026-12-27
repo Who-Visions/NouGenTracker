@@ -4,6 +4,7 @@
 // the prompt-size tier ("prompts > 200k"), the dated schedule ("starting December 1"), and the
 // cache write TTL are all applied per request. Daily aggregates can't do that; per turn can.
 import { costNano, modelCandidates, nanoToUsd, normalizeModel } from './pricing/core.js';
+import { GOOGLE_CLOUD } from './pricing/googleCloud.js';
 import { SOURCES } from './pricing/pool.js';
 import { splitRange } from './cacheRange.js';
 
@@ -133,6 +134,21 @@ export async function resolvePrice(store, turn) {
       band: b,
       basis,
       ref: { source, snapshot_id: snap.snapshot_id, source_url: snap.source_url, page_url: snap.page_url, fetched_at: snap.fetched_at, last_seen_at: snap.last_seen_at || snap.fetched_at, parser: snap.parser },
+    };
+  }
+  const cloud = order.includes('google') ? findModel(GOOGLE_CLOUD, t.model) : null;
+  const cloudBand = cloud && pickBand(cloud, t);
+  if (cloudBand) {
+    const { snapshot_id, source, source_url, page_url, fetched_at, parser } = GOOGLE_CLOUD;
+    return {
+      found: true,
+      local: false,
+      provider: cloud.provider,
+      model: cloud.model,
+      display: cloud.display,
+      band: cloudBand,
+      basis: `not on Google's Gemini API pricing page; Google Cloud rate (read ${fetched_at.slice(0, 10)}) used`,
+      ref: { source, snapshot_id, source_url, page_url, fetched_at, last_seen_at: fetched_at, parser },
     };
   }
   const read = (await Promise.all(order.map((s) => store.latestSnapshot(s)))).filter(Boolean).map((s) => s.source);

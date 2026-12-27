@@ -21,6 +21,7 @@ Every model request a session makes (Claude, GPT, Gemini, OpenRouter lanes, loca
 | Anthropic | `platform.claude.com/docs/en/about-claude/pricing.md`, then the page |
 | OpenAI | `developers.openai.com/api/docs/pricing?latest-pricing=standard` (Markdown), then HTML hydration |
 | Google Gemini | `ai.google.dev/gemini-api/docs/pricing.md.txt` (Standard tab) |
+| Google Cloud (Gemini 3.7 Flash, 3.5 Flash, 2.5) | `cloud.google.com/model-garden/pricing`, Global Standard rates as read Dec 27 2026; used only when no live page lists the model |
 | OpenRouter | `openrouter.ai/api/v1/models` |
 | Meta (Muse Spark) | `dev.meta.ai/models/muse-spark`; when a plain fetch parses no cards, the card as read by a browser on Dec 4 2026 stands in, labeled `+pinned` with that read's date |
 
