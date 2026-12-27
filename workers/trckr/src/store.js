@@ -3,11 +3,24 @@
 import { nanoToUsd, sha256Hex } from './pricing/core.js';
 import { confidence, impliedAccounting } from './accounting.js';
 import { addDays, easternMidnightIso } from './history.js';
+import { cacheView } from './cacheRange.js';
 
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 const SUM_FIELDS = ['turns', 'input', 'output', 'cache_read', 'cache_write', 'reasoning', 'cost_nano', 'savings_nano', 'unpriced', 'local', 'no_tokens', 'shadow', 'shadow_nano',
-  'billed_nano', 'estimated_nano', 'estimated_low_nano', 'estimated_high_nano', 'verified_turns', 'estimated_turns', 'reconciled_turns', 'unknown_turns'];
+  'billed_nano', 'estimated_nano', 'estimated_low_nano', 'estimated_high_nano', 'verified_turns', 'estimated_turns', 'reconciled_turns', 'unknown_turns',
+  'cache_read_low', 'cache_read_high', 'cost_cache_low_nano', 'cost_cache_high_nano', 'cache_ranged_turns'];
+
+// What a turn's columns read as at each end of its cache range. A row with one cache figure reads the same in both.
+const VIEW = {
+  high: { input: 'input_tokens', read: 'cache_read_tokens', cost: 'cost_nano', saved: 'savings_nano' },
+  low: {
+    input: '(input_tokens + cache_read_tokens - COALESCE(cache_read_low_tokens, cache_read_tokens))',
+    read: 'COALESCE(cache_read_low_tokens, cache_read_tokens)',
+    cost: 'COALESCE(cost_cache_low_nano, cost_nano)',
+    saved: 'COALESCE(savings_cache_low_nano, savings_nano)',
+  },
+};
 
 const GROUPS = {
   model: 'model',
@@ -193,7 +206,8 @@ export function createStore(db) {
       const estimated = accounting === 'estimated';
       const cost = p.cost_nano === null ? null : Number(p.cost_nano);
       const low = estimated ? meta.cost_low_nano ?? cost : null;
-      const high = estimated ? meta.cost_high_nano ?? cost : null;
+      const lowCacheCost = p.cost_cache_low_nano === undefined ? null : Number(p.cost_cache_low_nano);
+      const high = estimated ? meta.cost_high_nano ?? lowCacheCost ?? cost : null;
       const unknown = meta.unknown?.length ? JSON.stringify(meta.unknown) : null;
       const receipt = `ngr_${id.slice(0, 24)}`;
       const upsert = db.prepare(
@@ -201,13 +215,16 @@ export function createStore(db) {
            input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
            cache_estimated,
            status, cost_nano, savings_nano, snapshot_id, source_url, price_fetched_at, band_json, reason, received_at, plan,
-           accounting, unknown_json, cost_low_nano, cost_high_nano, receipt_id, reconciled_request_id, reconciled_lane)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           accounting, unknown_json, cost_low_nano, cost_high_nano, receipt_id, reconciled_request_id, reconciled_lane,
+           cache_read_low_tokens, cache_read_high_tokens, cost_cache_low_nano, savings_cache_low_nano)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            session_id = excluded.session_id, client = excluded.client, provider = excluded.provider, model = excluded.model, at = excluded.at,
            input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, cache_read_tokens = excluded.cache_read_tokens,
            cache_write_5m_tokens = excluded.cache_write_5m_tokens, cache_write_1h_tokens = excluded.cache_write_1h_tokens,
            reasoning_tokens = excluded.reasoning_tokens, cache_estimated = excluded.cache_estimated,
+           cache_read_low_tokens = excluded.cache_read_low_tokens, cache_read_high_tokens = excluded.cache_read_high_tokens,
+           cost_cache_low_nano = excluded.cost_cache_low_nano, savings_cache_low_nano = excluded.savings_cache_low_nano,
            status = excluded.status, cost_nano = excluded.cost_nano,
            savings_nano = excluded.savings_nano, snapshot_id = excluded.snapshot_id, source_url = excluded.source_url,
            price_fetched_at = excluded.price_fetched_at, band_json = excluded.band_json, reason = excluded.reason,
@@ -232,6 +249,7 @@ export function createStore(db) {
         p.price?.ref?.snapshot_id || null, p.price?.ref?.source_url || null, p.price?.ref?.fetched_at || null,
         p.price?.band ? JSON.stringify(p.price.band) : null, p.reason || null, new Date().toISOString(), t.plan || null,
         accounting, unknown, low, high, receipt, reconciledRequestId, reconciledLane,
+        t.cache_read_low_tokens ?? null, t.cache_read_high_tokens ?? null, lowCacheCost, p.savings_cache_low_nano === undefined ? null : Number(p.savings_cache_low_nano),
       );
       // A row that leaves its day (a corrected time, or folded into another row) changes that day's totals.
       const was = await all('SELECT id, at FROM turns WHERE id IN (?, ?)', id, supersededId);
@@ -295,7 +313,7 @@ export function createStore(db) {
 
     // What totals leave out as already counted, for the same filters as usage(). For one lane nothing is
     // left out; there it is the part of the lane that the all-lane total counts under another lane.
-    async duplicates(owner, { since, until, session_id, lane, per_session = !!session_id } = {}) {
+    async duplicates(owner, { since, until, session_id, lane, cache, per_session = !!session_id } = {}) {
       const [counts, more] = counting({ since, until, per_session });
       const [own, ownArgs] = lane ? counting({ since, until, lane }) : ['1 = 1', []];
       const where = ['owner = ?', 'duplicate_of IS NOT NULL', `NOT (${counts})`, `(${own})`];
@@ -305,18 +323,18 @@ export function createStore(db) {
       if (session_id) where.push('session_id = ?'), args.push(session_id);
       if (lane) where.push('lane = ?'), args.push(lane);
       const r = await first(
-        `SELECT COUNT(*) AS turns, COALESCE(SUM(cost_nano), 0) AS nano,
+        `SELECT COUNT(*) AS turns, COALESCE(SUM(${VIEW[cacheView(cache)].cost}), 0) AS nano,
                 COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens), 0) AS tokens
            FROM turns WHERE ${where.join(' AND ')}`, ...args);
       return { turns: r.turns, tokens: r.tokens, cost_usd: r.nano / 1e9 };
     },
 
     // Daily rows that count on whole days but cannot be placed inside the part days of this window.
-    async untimedDailies(owner, { since, until, session_id, lane } = {}) {
+    async untimedDailies(owner, { since, until, session_id, lane, cache } = {}) {
       const parts = session_id && !lane ? [] : partDays(since, until);
       if (!parts.length) return { rows: 0, tokens: 0, cost_usd: 0 };
       const r = await first(
-        `SELECT COUNT(*) AS n, COALESCE(SUM(cost_nano), 0) AS nano,
+        `SELECT COUNT(*) AS n, COALESCE(SUM(${VIEW[cacheView(cache)].cost}), 0) AS nano,
                 COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens + cache_write_1h_tokens), 0) AS tokens
            FROM turns WHERE owner = ? AND ${lane ? 'lane = ?' : COUNTS}${session_id ? ' AND session_id = ?' : ''} AND ${IS_DAILY} AND (${parts.map(() => '(at >= ? AND at < ?)').join(' OR ')})`, owner, ...(lane ? [lane] : []), ...(session_id ? [session_id] : []), ...parts.flat());
       return { rows: r.n, tokens: r.tokens, cost_usd: r.nano / 1e9 };
@@ -324,7 +342,8 @@ export function createStore(db) {
 
     // Totals grouped by model | provider | lane | session | client | day (Eastern). Usage held more
     // than once counts once; per_session keeps each session's own turns (always so for one session).
-    async usage(owner, { group_by = 'model', since, until, session_id, lane, per_session = !!session_id } = {}) {
+    async usage(owner, { group_by = 'model', since, until, session_id, lane, cache, per_session = !!session_id } = {}) {
+      const v = VIEW[cacheView(cache)];
       const byDay = group_by === 'day';
       const key = byDay ? GROUPS.hour : GROUPS[group_by];
       if (!key) throw new Error(`group_by must be one of ${[...Object.keys(GROUPS).filter((g) => g !== 'hour'), 'day'].join(', ')}`);
@@ -339,22 +358,25 @@ export function createStore(db) {
       where.push(`NOT ((status = 'session_rollup' OR request_id LIKE 'rollup:%') AND EXISTS (SELECT 1 FROM turns t2 WHERE t2.owner = turns.owner AND t2.session_id = turns.session_id AND t2.status != 'session_rollup' AND t2.request_id NOT LIKE 'rollup:%'))`);
       const rows = await all(
         `SELECT ${key} AS k, COUNT(*) AS turns,
-           SUM(input_tokens) AS input, SUM(output_tokens) AS output, SUM(cache_read_tokens) AS cache_read,
+           SUM(${v.input}) AS input, SUM(output_tokens) AS output, SUM(${v.read}) AS cache_read,
            SUM(cache_write_5m_tokens + cache_write_1h_tokens) AS cache_write, SUM(reasoning_tokens) AS reasoning,
-           SUM(COALESCE(cost_nano, 0)) AS cost_nano, SUM(COALESCE(savings_nano, 0)) AS savings_nano,
+           SUM(COALESCE(${v.cost}, 0)) AS cost_nano, SUM(COALESCE(${v.saved}, 0)) AS savings_nano,
            SUM(CASE WHEN status IN ('unpriced', 'quarantined') THEN 1 ELSE 0 END) AS unpriced,
            SUM(CASE WHEN status = 'local' THEN 1 ELSE 0 END) AS local,
            SUM(CASE WHEN status = 'no_tokens' THEN 1 ELSE 0 END) AS no_tokens,
            SUM(CASE WHEN status = 'shadow' THEN 1 ELSE 0 END) AS shadow,
-           SUM(CASE WHEN status = 'shadow' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS shadow_nano,
-           SUM(CASE WHEN status != 'shadow' AND accounting != 'estimated' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS billed_nano,
-           SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_nano, 0) ELSE 0 END) AS estimated_nano,
+           SUM(CASE WHEN status = 'shadow' THEN COALESCE(${v.cost}, 0) ELSE 0 END) AS shadow_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting != 'estimated' THEN COALESCE(${v.cost}, 0) ELSE 0 END) AS billed_nano,
+           SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(${v.cost}, 0) ELSE 0 END) AS estimated_nano,
            SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_low_nano, cost_nano, 0) ELSE 0 END) AS estimated_low_nano,
            SUM(CASE WHEN status != 'shadow' AND accounting = 'estimated' THEN COALESCE(cost_high_nano, cost_nano, 0) ELSE 0 END) AS estimated_high_nano,
            SUM(CASE WHEN accounting = 'verified' THEN 1 ELSE 0 END) AS verified_turns,
            SUM(CASE WHEN accounting = 'estimated' THEN 1 ELSE 0 END) AS estimated_turns,
            SUM(CASE WHEN accounting = 'reconciled' THEN 1 ELSE 0 END) AS reconciled_turns,
            SUM(CASE WHEN unknown_json IS NOT NULL THEN 1 ELSE 0 END) AS unknown_turns,
+           SUM(COALESCE(cache_read_low_tokens, cache_read_tokens)) AS cache_read_low, SUM(cache_read_tokens) AS cache_read_high,
+           SUM(COALESCE(cost_cache_low_nano, cost_nano, 0)) AS cost_cache_low_nano, SUM(COALESCE(cost_nano, 0)) AS cost_cache_high_nano,
+           SUM(CASE WHEN cache_read_low_tokens IS NOT NULL THEN 1 ELSE 0 END) AS cache_ranged_turns,
            MIN(at) AS first_at, MAX(at) AS last_at
          FROM turns WHERE ${where.join(' AND ')} GROUP BY k`,
         ...args,
@@ -394,6 +416,11 @@ export function createStore(db) {
           estimated_high_usd: g.estimated_high_nano / 1e9,
           cache_savings_usd: g.savings_nano / 1e9,
           cache_hit_rate: read ? g.cache_read / read : null,
+          // Both ends, whichever one was asked for.
+          cache_hit_rate_low: read ? g.cache_read_low / read : null,
+          cache_hit_rate_high: read ? g.cache_read_high / read : null,
+          cost_cache_low_usd: g.cost_cache_low_nano / 1e9,
+          cost_cache_high_usd: g.cost_cache_high_nano / 1e9,
         };
       });
       out.sort(byDay ? (a, b) => (a.key < b.key ? 1 : -1) : (a, b) => b.cost_nano - a.cost_nano || b.total_tokens - a.total_tokens);

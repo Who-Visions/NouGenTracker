@@ -5,6 +5,7 @@
 // cache write TTL are all applied per request. Daily aggregates can't do that; per turn can.
 import { costNano, modelCandidates, nanoToUsd, normalizeModel } from './pricing/core.js';
 import { SOURCES } from './pricing/pool.js';
+import { splitRange } from './cacheRange.js';
 
 // Self-hosted runtimes: the tokens are real, the API bill is zero.
 export const LOCAL_PROVIDERS = new Set(['ollama', 'lmstudio', 'lm-studio', 'llama.cpp', 'llamacpp', 'vllm', 'local', 'mlx', 'gemma-local']);
@@ -23,13 +24,13 @@ function isoAt(v) {
 export function normalizeTurn(t) {
   const n = (v) => Math.max(0, Math.trunc(Number(v) || 0));
   const provider = String(t.provider || '').toLowerCase().trim();
+  const split = splitRange(n(t.input_tokens), n(t.cache_read_tokens), t);
   return {
     provider: PROVIDER_ALIASES[provider] || provider || null,
     model: String(t.model || '').trim(),
     at: isoAt(t.at),
-    input_tokens: n(t.input_tokens),
+    ...split,
     output_tokens: n(t.output_tokens),
-    cache_read_tokens: n(t.cache_read_tokens),
     cache_write_5m_tokens: n(t.cache_write_5m_tokens ?? t.cache_write_tokens),
     cache_write_1h_tokens: n(t.cache_write_1h_tokens),
     reasoning_tokens: n(t.reasoning_tokens),
@@ -37,7 +38,8 @@ export function normalizeTurn(t) {
     // measured from the provider. The rates are still the live published ones; only the
     // split is labelled, never the price. Accepts the D1 integer form (0/1) as well as
     // the JSON boolean, so a re-price of a stored row keeps the flag.
-    cache_estimated: t.cache_estimated === true || t.cache_estimated === 1,
+    // A range with two different ends is an estimate whatever the sender says.
+    cache_estimated: t.cache_estimated === true || t.cache_estimated === 1 || split.cache_read_low_tokens !== split.cache_read_high_tokens,
     // The billing plan the lane runs on. A free plan ("meta-free") bills $0; Trckr still prices the
     // turn at list price as its shadow cost, labeled as such.
     plan: t.plan ? String(t.plan).toLowerCase().trim().slice(0, 40) : null,
@@ -159,6 +161,8 @@ export async function priceTurn(store, turn) {
   const total_tokens = t.input_tokens + t.output_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens;
   const cacheBase = t.input_tokens + t.cache_read_tokens + t.cache_write_5m_tokens + t.cache_write_1h_tokens;
   const base = { turn: t, tokens, total_tokens, cache_hit_rate: cacheBase ? t.cache_read_tokens / cacheBase : null };
+  const ranged = t.cache_read_low_tokens !== null;
+  if (ranged) base.cache_range = { low_tokens: t.cache_read_low_tokens, high_tokens: t.cache_read_high_tokens, low_hit_rate: cacheBase ? t.cache_read_low_tokens / cacheBase : null, high_hit_rate: base.cache_hit_rate };
   // A turn with no token counts at all carries no usage: the lane's hook did not read it. Storing it
   // as a priced $0 would read as free work, so it is flagged instead and stays out of spend.
   if (total_tokens === 0) {
@@ -185,6 +189,17 @@ export async function priceTurn(store, turn) {
   const savedNano = t.cache_read_tokens && price.band.cache_read !== null
     ? costNano(t.cache_read_tokens, price.band.input) - costNano(t.cache_read_tokens, price.band.cache_read)
     : 0n;
+  // The same turn if only the low end was read from cache: the difference was fresh input. Both
+  // parts are priced whole, so it matches a turn sent with that split to the nano-dollar.
+  if (ranged) {
+    const { input, cache_read } = price.band;
+    const at = (tokens, rate) => (tokens ? costNano(tokens, rate) ?? 0n : 0n);
+    const [low, high] = [t.cache_read_low_tokens, t.cache_read_high_tokens];
+    const lowCost = total - at(t.input_tokens, input) - at(high, cache_read) + at(t.input_tokens + high - low, input) + at(low, cache_read);
+    base.cost_cache_low_nano = lowCost.toString();
+    base.savings_cache_low_nano = (cache_read === null ? 0n : at(t.cache_read_low_tokens, input) - at(t.cache_read_low_tokens, cache_read)).toString();
+    Object.assign(base.cache_range, { low_cost_usd: nanoToUsd(lowCost), high_cost_usd: nanoToUsd(total) });
+  }
   if (isFreePlan(t.plan)) {
     return {
       ...base,

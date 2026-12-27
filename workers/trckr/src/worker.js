@@ -3,7 +3,7 @@
 import { repriceUnpriced } from './reprice.js';
 import { createAuth, sha256b64u } from './auth.js';
 import { priceTurn } from './engine.js';
-import { estimateMuseCache } from './museCache.js';
+import { CACHE_VIEWS, checkCacheRange, viewRow } from './cacheRange.js';
 import { accountingMeta } from './accounting.js';
 import { createMcp, TOOLS } from './mcp.js';
 import { fleetHistory, tenantHistory } from './history.js';
@@ -152,8 +152,9 @@ export function makeApp(env, deps = {}) {
       let p, meta, rec;
       try {
         const lane = String(t.lane || who.label).slice(0, 80);
+        checkCacheRange(t);
         meta = accountingMeta(t, { lane, request_id: t.request_id ? String(t.request_id).slice(0, 200) : null, session_id: t.session_id ? String(t.session_id).slice(0, 200) : null, client: t.client ? String(t.client).slice(0, 60) : null });
-        p = await priceTurn(store, await estimateMuseCache(store, who.owner, { ...t, session_id: meta.session_id }));
+        p = await priceTurn(store, t);
         rec = await store.recordTurn(who.owner, meta, p);
       } catch (err) {
         out.push({ ok: false, request_id: t.request_id || null, error: String(err?.message || err).slice(0, 200) });
@@ -165,8 +166,8 @@ export function makeApp(env, deps = {}) {
         out.push({ ok: true, request_id: rec.request_id, status: r.status, cost_usd: r.cost_usd, accounting: rec.accounting, receipt_id: rec.receipt_id, retained: true, tokens: r.tokens, ...(r.unknown.length ? { unknown: r.unknown } : {}), source_url: r.source_url, fetched_at: r.fetched_at });
         continue;
       }
-      const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
-      out.push({ ok: true, request_id: rec.request_id, status: p.status, cost_usd: p.cost_usd, accounting: rec.accounting, receipt_id: rec.receipt_id, ...range, ...(meta.unknown.length ? { unknown: meta.unknown } : {}), source_url: p.price?.ref?.source_url || null, fetched_at: p.price?.ref?.fetched_at || null });
+      const range = rec.accounting === 'estimated' ? { cost_low_usd: meta.cost_low_nano === null ? p.cost_usd : meta.cost_low_nano / 1e9, cost_high_usd: meta.cost_high_nano === null ? p.cache_range?.low_cost_usd ?? p.cost_usd : meta.cost_high_nano / 1e9 } : {};
+      out.push({ ok: true, request_id: rec.request_id, status: p.status, cost_usd: p.cost_usd, accounting: rec.accounting, receipt_id: rec.receipt_id, ...range, ...(p.cache_range ? { cache_range: p.cache_range } : {}), ...(meta.unknown.length ? { unknown: meta.unknown } : {}), source_url: p.price?.ref?.source_url || null, fetched_at: p.price?.ref?.fetched_at || null });
     }
     const sessions = [...new Set(list.map((t) => t?.session_id).filter(Boolean).map((x) => String(x).slice(0, 200)))];
     const budget = {};
@@ -284,15 +285,17 @@ export function makeApp(env, deps = {}) {
       let usage = null;
       let turns = [];
       let days = [];
+      const asked = url.searchParams.get('cache');
+      const cache = CACHE_VIEWS.includes(asked) ? asked : 'high';
       if (user) {
         const dayStart = new Date(Date.now() - 36 * 3600000).toISOString();
         const today = easternDay(new Date().toISOString());
-        const byDay = await store.usage(me.tenant, { group_by: 'day', since: new Date(Date.now() - 14 * 86400000).toISOString() });
+        const byDay = await store.usage(me.tenant, { group_by: 'day', since: new Date(Date.now() - 14 * 86400000).toISOString(), cache });
         usage = { today: byDay.find((d) => d.key === today) || null };
         days = byDay;
-        turns = await store.listTurns(me.tenant, { since: dayStart, limit: 40 });
+        turns = (await store.listTurns(me.tenant, { since: dayStart, limit: 40 })).map((r) => viewRow(r, cache));
       }
-      return new Response(boardView({ base, user, pools: ps, usage, turns, days, sample: deps.sampleNote }), { headers: PAGE_HEADERS });
+      return new Response(boardView({ base, user, pools: ps, usage, turns, days, cache, sample: deps.sampleNote }), { headers: PAGE_HEADERS });
     }
     return json(404, { error: 'not_found' });
   }

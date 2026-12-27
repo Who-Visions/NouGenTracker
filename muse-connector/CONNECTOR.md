@@ -69,6 +69,8 @@ python3 muse-connector/bin/client.py call-tool --name <tool> --arguments-file <p
 - Dav1d/Muse Spark turns are not reported to Trckr by Meta, so they are recorded manually from the session context-window size. The method is `estimated_context_growth`, implemented in `muse-connector/bin/turns.py` and documented in `muse-connector/dav1d-turns.json` (schema/example file only): the full context-window size is recorded as `context_tokens`; the growth since the previous record is `estimated_context_growth_tokens` — an estimate, NOT a turn's input/output/cache split and NOT turn tokens. When the window shrinks (compaction) the growth is `null` with `compaction_detected: true`, never a negative delta. Cost is always `null` with an unpriced reason — `$0` is reserved for self-hosted runs. Do not price from this file or from any delta in it. Mutable runtime state (previous context size, last record/request ids) lives in the gitignored `muse-connector/state/dav1d-turns.json` or in Trckr via `trckr_session`, never in the committed file.
 - Open item: the first live ledger record (id `5fde6115cdc6f0eec0cb84dc5c7e35d1`) was written with 0 tokens before this method existed. It still needs to be voided or annotated in Trckr by someone with live ledger access.
 
+- When a turn has a real input count, send it with both `cache_read_low_tokens` and `cache_read_high_tokens` (rules in `workers/trckr/README.md`). Trckr refuses a Muse turn that has only one or neither.
+
 ## Recover from errors
 
 - A 401 or 403 means the credential was missing, rejected or out of scope. Check that the helper attached the credential, that the host is registered and that the scopes match before reconnecting.

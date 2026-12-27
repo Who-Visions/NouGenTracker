@@ -3,6 +3,7 @@
 // ok | warn | over. Who hears what (Dave's call): the spending session itself gets the warning at
 // warn_pct, through its own check, so it can wrap up and write a handoff shard. Only a session at
 // its cap raises an 'over' alert to the coordinator. Nobody pings the human at 80%.
+import { checkCacheRange } from './cacheRange.js';
 import { priceTurn } from './engine.js';
 import { fmtUsd } from './pricing/core.js';
 
@@ -132,6 +133,7 @@ export function createBudgets({ store, now = () => new Date().toISOString() }) {
   // request, so a total is priced at the base tier: a floor when some requests ran long-context.
   async function rollup(owner, session_id, u, lane) {
     if (!u?.model) throw new Error('usage.model is required');
+    checkCacheRange(u);
     const p = await priceTurn(store, { ...u, rollup: true });
     await store.recordTurn(owner, { lane: String(lane || u.lane || 'session').slice(0, 80), request_id: `rollup:${session_id}`, session_id, client: u.client ? String(u.client).slice(0, 60) : null }, p);
     return p;
