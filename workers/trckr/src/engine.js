@@ -5,6 +5,8 @@
 // cache write TTL are all applied per request. Daily aggregates can't do that; per turn can.
 import { costNano, modelCandidates, nanoToUsd, normalizeModel } from './pricing/core.js';
 import { GOOGLE_CLOUD } from './pricing/googleCloud.js';
+import { OPENAI_RETIRED } from './pricing/openaiRetired.js';
+import { servedAs } from './pricing/servedNames.js';
 import { SOURCES } from './pricing/pool.js';
 import { splitRange } from './cacheRange.js';
 
@@ -136,20 +138,27 @@ export async function resolvePrice(store, turn) {
       ref: { source, snapshot_id: snap.snapshot_id, source_url: snap.source_url, page_url: snap.page_url, fetched_at: snap.fetched_at, last_seen_at: snap.last_seen_at || snap.fetched_at, parser: snap.parser },
     };
   }
-  const cloud = order.includes('google') ? findModel(GOOGLE_CLOUD, t.model) : null;
-  const cloudBand = cloud && pickBand(cloud, t);
-  if (cloudBand) {
-    const { snapshot_id, source, source_url, page_url, fetched_at, parser } = GOOGLE_CLOUD;
+  for (const pinned of [GOOGLE_CLOUD, OPENAI_RETIRED]) {
+    const model = order.includes(pinned.source) ? findModel(pinned, t.model) : null;
+    const b = model && pickBand(model, t);
+    if (!b) continue;
+    const { snapshot_id, source, fetched_at, parser } = pinned;
+    const page = pinned.pages?.[model.model];
     return {
       found: true,
       local: false,
-      provider: cloud.provider,
-      model: cloud.model,
-      display: cloud.display,
-      band: cloudBand,
-      basis: `not on Google's Gemini API pricing page; Google Cloud rate (read ${fetched_at.slice(0, 10)}) used`,
-      ref: { source, snapshot_id, source_url, page_url, fetched_at, last_seen_at: fetched_at, parser },
+      provider: model.provider,
+      model: model.model,
+      display: model.display,
+      band: b,
+      basis: `${pinned.basis} (read ${fetched_at.slice(0, 10)}) used`,
+      ref: { source, snapshot_id, source_url: page || pinned.source_url, page_url: page || pinned.page_url, fetched_at, last_seen_at: fetched_at, parser },
     };
+  }
+  const served = servedAs(t.model, t.at);
+  if (served) {
+    const price = await resolvePrice(store, { ...t, model: served.model });
+    return price.found ? { ...price, basis: `${served.why}; ${price.basis}` } : price;
   }
   const read = (await Promise.all(order.map((s) => store.latestSnapshot(s)))).filter(Boolean).map((s) => s.source);
   return { found: false, reason: read.length ? `"${t.model}" is not on ${read.join(', ')} pricing pages as last read` : 'no provider page has been read yet' };
