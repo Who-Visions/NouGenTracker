@@ -10,28 +10,28 @@
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 16088720,
-    "input_tokens": 5217194,
-    "output_tokens": 109928,
+    "cache_read": 16297038,
+    "input_tokens": 5319851,
+    "output_tokens": 111974,
     "reasoning": 0
   },
-  "generated_at": "2026-09-23T11:51:00-04:00",
+  "generated_at": "2026-12-27T20:25:49-05:00",
   "generated_by": "unknown-agent",
   "invocations": 248,
   "machine": "phoebus",
   "models": {
     "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 774192,
-      "input_tokens": 77553,
-      "output_tokens": 9274,
+      "cache_read": 817348,
+      "input_tokens": 85809,
+      "output_tokens": 9414,
       "reasoning": 0
     },
     "gemini-3.5-flash": {
       "cache_creation": 0,
-      "cache_read": 15314528,
-      "input_tokens": 5139641,
-      "output_tokens": 100654,
+      "cache_read": 15479690,
+      "input_tokens": 5234042,
+      "output_tokens": 102560,
       "reasoning": 0
     }
   },
@@ -107,17 +107,17 @@
   "sources": {
     "Antigravity (Fallback)": {
       "cache_creation": 0,
-      "cache_read": 101526556,
-      "input_tokens": 84274,
-      "output_tokens": 52402,
+      "cache_read": 101734874,
+      "input_tokens": 186931,
+      "output_tokens": 54448,
       "reasoning": 0
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 101526556,
-    "input_tokens": 84274,
-    "output_tokens": 52402,
+    "cache_read": 101734874,
+    "input_tokens": 186931,
+    "output_tokens": 54448,
     "reasoning": 0
   }
 }

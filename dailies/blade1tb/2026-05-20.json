@@ -10,12 +10,12 @@
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 55507117,
-    "input_tokens": 12967343,
-    "output_tokens": 550179,
+    "cache_read": 56542399,
+    "input_tokens": 13005914,
+    "output_tokens": 554761,
     "reasoning": 0
   },
-  "generated_at": "2026-12-08T19:56:00-05:00",
+  "generated_at": "2026-12-27T20:25:48-05:00",
   "generated_by": "claude-cli",
   "invocations": 836,
   "machine": "blade1tb",
@@ -36,30 +36,30 @@
     },
     "claude-opus-4-6-thinking": {
       "cache_creation": 0,
-      "cache_read": 7341042,
-      "input_tokens": 1907073,
-      "output_tokens": 62896,
+      "cache_read": 7469090,
+      "input_tokens": 1911042,
+      "output_tokens": 63158,
       "reasoning": 0
     },
     "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 32412952,
-      "input_tokens": 7529624,
-      "output_tokens": 300122,
+      "cache_read": 33166661,
+      "input_tokens": 7556080,
+      "output_tokens": 303841,
       "reasoning": 0
     },
     "gemini-3-flash-b": {
       "cache_creation": 0,
-      "cache_read": 5789292,
-      "input_tokens": 1076034,
-      "output_tokens": 79035,
+      "cache_read": 5851392,
+      "input_tokens": 1080237,
+      "output_tokens": 79122,
       "reasoning": 0
     },
     "gemini-3.1-pro-low": {
       "cache_creation": 0,
-      "cache_read": 5387461,
-      "input_tokens": 847729,
-      "output_tokens": 49431,
+      "cache_read": 5478886,
+      "input_tokens": 851672,
+      "output_tokens": 49945,
       "reasoning": 0
     },
     "gemini-3.5-flash-high (estimated)": {
@@ -149,9 +149,9 @@
   "sources": {
     "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 55507117,
-      "input_tokens": 12967343,
-      "output_tokens": 550179,
+      "cache_read": 56542399,
+      "input_tokens": 13005914,
+      "output_tokens": 554761,
       "reasoning": 0
     },
     "Antigravity (Fallback)": {
@@ -164,9 +164,9 @@
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 55682141,
-    "input_tokens": 12967376,
-    "output_tokens": 550389,
+    "cache_read": 56717423,
+    "input_tokens": 13005947,
+    "output_tokens": 554971,
     "reasoning": 0
   }
 }

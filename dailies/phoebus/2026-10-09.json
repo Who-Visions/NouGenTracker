@@ -10,21 +10,21 @@
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 311488618,
-    "input_tokens": 13865523,
-    "output_tokens": 583723,
+    "cache_read": 311939804,
+    "input_tokens": 13879694,
+    "output_tokens": 583925,
     "reasoning": 480200
   },
-  "generated_at": "2026-10-10T22:15:30-04:00",
+  "generated_at": "2026-12-27T20:25:49-05:00",
   "generated_by": "unknown-agent",
   "invocations": 2305,
   "machine": "phoebus",
   "models": {
     "gemini-3.8-flash-n": {
       "cache_creation": 0,
-      "cache_read": 97738090,
-      "input_tokens": 8085274,
-      "output_tokens": 210213,
+      "cache_read": 98189276,
+      "input_tokens": 8099445,
+      "output_tokens": 210415,
       "reasoning": 0
     },
     "gpt-6-luna": {
@@ -132,9 +132,9 @@
   "sources": {
     "Antigravity (Fallback)": {
       "cache_creation": 0,
-      "cache_read": 97051119,
-      "input_tokens": 275501,
-      "output_tokens": 144369,
+      "cache_read": 97502305,
+      "input_tokens": 289672,
+      "output_tokens": 144571,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -147,9 +147,9 @@
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 310801647,
-    "input_tokens": 6055750,
-    "output_tokens": 517879,
+    "cache_read": 311252833,
+    "input_tokens": 6069921,
+    "output_tokens": 518081,
     "reasoning": 480200
   }
 }

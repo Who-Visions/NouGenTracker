@@ -10,12 +10,12 @@
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 140698033,
-    "input_tokens": 24464929,
-    "output_tokens": 499024,
+    "cache_read": 143052140,
+    "input_tokens": 24834334,
+    "output_tokens": 503678,
     "reasoning": 16179
   },
-  "generated_at": "2026-08-28T18:36:21-04:00",
+  "generated_at": "2026-12-27T20:25:48-05:00",
   "generated_by": "claude-cli",
   "invocations": 1581,
   "machine": "blade1tb",
@@ -43,9 +43,9 @@
     },
     "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 131157354,
-      "input_tokens": 23075113,
-      "output_tokens": 457622,
+      "cache_read": 133511461,
+      "input_tokens": 23444518,
+      "output_tokens": 462276,
       "reasoning": 0
     },
     "gpt-5.4-mini": {
@@ -160,9 +160,9 @@
   "sources": {
     "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 133150001,
-      "input_tokens": 23968872,
-      "output_tokens": 467592,
+      "cache_read": 135504108,
+      "input_tokens": 24338277,
+      "output_tokens": 472246,
       "reasoning": 0
     },
     "OpenAI Codex": {
@@ -175,9 +175,9 @@
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 140698033,
-    "input_tokens": 24464929,
-    "output_tokens": 499024,
+    "cache_read": 143052140,
+    "input_tokens": 24834334,
+    "output_tokens": 503678,
     "reasoning": 16179
   }
 }

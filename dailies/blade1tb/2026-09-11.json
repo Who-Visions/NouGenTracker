@@ -10,12 +10,12 @@
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 249315625,
-    "input_tokens": 12453619,
-    "output_tokens": 561672,
+    "cache_read": 249557449,
+    "input_tokens": 12464625,
+    "output_tokens": 561979,
     "reasoning": 0
   },
-  "generated_at": "2026-12-08T19:56:01-05:00",
+  "generated_at": "2026-12-27T20:25:48-05:00",
   "generated_by": "claude-cli",
   "invocations": 1683,
   "machine": "blade1tb",
@@ -50,9 +50,9 @@
     },
     "gemini-3.8-flash": {
       "cache_creation": 0,
-      "cache_read": 149695210,
-      "input_tokens": 5513426,
-      "output_tokens": 294991,
+      "cache_read": 149937034,
+      "input_tokens": 5524432,
+      "output_tokens": 295298,
       "reasoning": 0
     }
   },
@@ -128,17 +128,17 @@
   "sources": {
     "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 249315625,
-      "input_tokens": 12453619,
-      "output_tokens": 561672,
+      "cache_read": 249557449,
+      "input_tokens": 12464625,
+      "output_tokens": 561979,
       "reasoning": 0
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 249315625,
-    "input_tokens": 12453619,
-    "output_tokens": 561672,
+    "cache_read": 249557449,
+    "input_tokens": 12464625,
+    "output_tokens": 561979,
     "reasoning": 0
   }
 }

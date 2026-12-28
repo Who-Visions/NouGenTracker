@@ -10,12 +10,12 @@
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 7299338,
-    "input_tokens": 4280033,
-    "output_tokens": 41074,
+    "cache_read": 7491971,
+    "input_tokens": 4281812,
+    "output_tokens": 41456,
     "reasoning": 0
   },
-  "generated_at": "2026-12-08T19:56:00-05:00",
+  "generated_at": "2026-12-27T20:25:48-05:00",
   "generated_by": "claude-cli",
   "invocations": 111,
   "machine": "blade1tb",
@@ -36,9 +36,9 @@
     },
     "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 7299338,
-      "input_tokens": 3282308,
-      "output_tokens": 31957,
+      "cache_read": 7491971,
+      "input_tokens": 3284087,
+      "output_tokens": 32339,
       "reasoning": 0
     },
     "gpt-oss-120b-medium": {
@@ -121,17 +121,17 @@
   "sources": {
     "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 7299338,
-      "input_tokens": 4280033,
-      "output_tokens": 41074,
+      "cache_read": 7491971,
+      "input_tokens": 4281812,
+      "output_tokens": 41456,
       "reasoning": 0
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 7299338,
-    "input_tokens": 4280033,
-    "output_tokens": 41074,
+    "cache_read": 7491971,
+    "input_tokens": 4281812,
+    "output_tokens": 41456,
     "reasoning": 0
   }
 }

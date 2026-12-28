@@ -10,14 +10,14 @@
   },
   "exact": {
     "cache_creation": 6067925,
-    "cache_read": 367390375,
-    "input_tokens": 6669086,
-    "output_tokens": 887390,
+    "cache_read": 367659327,
+    "input_tokens": 6672210,
+    "output_tokens": 887466,
     "reasoning": 18525
   },
-  "generated_at": "2026-12-17T20:56:19-05:00",
+  "generated_at": "2026-12-27T20:25:49-05:00",
   "generated_by": "claude-cli",
-  "invocations": 2865,
+  "invocations": 2866,
   "machine": "phoebus",
   "models": {
     "Gemini 4 Hydrogen (High) (estimated)": {
@@ -78,9 +78,9 @@
     },
     "gemini-4-neon": {
       "cache_creation": 0,
-      "cache_read": 47698273,
-      "input_tokens": 3449791,
-      "output_tokens": 283776,
+      "cache_read": 47967225,
+      "input_tokens": 3452915,
+      "output_tokens": 283852,
       "reasoning": 0
     },
     "gpt-6-luna": {
@@ -205,9 +205,9 @@
   "sources": {
     "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 74461532,
-      "input_tokens": 5412389,
-      "output_tokens": 422443,
+      "cache_read": 74730484,
+      "input_tokens": 5415513,
+      "output_tokens": 422519,
       "reasoning": 0
     },
     "Antigravity (Fallback)": {
@@ -234,9 +234,9 @@
   },
   "totals": {
     "cache_creation": 6067925,
-    "cache_read": 369581195,
-    "input_tokens": 6857560,
-    "output_tokens": 920438,
+    "cache_read": 369850147,
+    "input_tokens": 6860684,
+    "output_tokens": 920514,
     "reasoning": 18525
   }
 }

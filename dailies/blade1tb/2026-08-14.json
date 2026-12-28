@@ -10,12 +10,12 @@
   },
   "exact": {
     "cache_creation": 2196235,
-    "cache_read": 177664460,
-    "input_tokens": 3469349,
-    "output_tokens": 490581,
+    "cache_read": 177791320,
+    "input_tokens": 3474880,
+    "output_tokens": 492865,
     "reasoning": 0
   },
-  "generated_at": "2026-12-08T19:56:01-05:00",
+  "generated_at": "2026-12-27T20:25:48-05:00",
   "generated_by": "claude-cli",
   "invocations": 916,
   "machine": "blade1tb",
@@ -36,9 +36,9 @@
     },
     "gemini-3-flash-a": {
       "cache_creation": 0,
-      "cache_read": 4718848,
-      "input_tokens": 1508223,
-      "output_tokens": 23399,
+      "cache_read": 4845708,
+      "input_tokens": 1513754,
+      "output_tokens": 25683,
       "reasoning": 0
     },
     "gemini-3.6-flash-exp-a": {
@@ -132,9 +132,9 @@
   "sources": {
     "Antigravity (DB)": {
       "cache_creation": 0,
-      "cache_read": 37961218,
-      "input_tokens": 3468191,
-      "output_tokens": 122133,
+      "cache_read": 38088078,
+      "input_tokens": 3473722,
+      "output_tokens": 124417,
       "reasoning": 0
     },
     "Claude Code": {
@@ -147,9 +147,9 @@
   },
   "totals": {
     "cache_creation": 2196235,
-    "cache_read": 177664460,
-    "input_tokens": 3469349,
-    "output_tokens": 490581,
+    "cache_read": 177791320,
+    "input_tokens": 3474880,
+    "output_tokens": 492865,
     "reasoning": 0
   }
 }

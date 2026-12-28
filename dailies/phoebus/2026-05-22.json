@@ -10,12 +10,12 @@
   },
   "exact": {
     "cache_creation": 0,
-    "cache_read": 44631838,
-    "input_tokens": 17978676,
-    "output_tokens": 356912,
+    "cache_read": 45048742,
+    "input_tokens": 18442130,
+    "output_tokens": 362209,
     "reasoning": 0
   },
-  "generated_at": "2026-09-23T11:51:00-04:00",
+  "generated_at": "2026-12-27T20:25:49-05:00",
   "generated_by": "unknown-agent",
   "invocations": 961,
   "machine": "phoebus",
@@ -36,9 +36,9 @@
     },
     "gemini-3.5-flash": {
       "cache_creation": 0,
-      "cache_read": 44391191,
-      "input_tokens": 17717749,
-      "output_tokens": 353727,
+      "cache_read": 44808095,
+      "input_tokens": 18181203,
+      "output_tokens": 359024,
       "reasoning": 0
     }
   },
@@ -114,17 +114,17 @@
   "sources": {
     "Antigravity (Fallback)": {
       "cache_creation": 0,
-      "cache_read": 180225700,
-      "input_tokens": 469793,
-      "output_tokens": 157221,
+      "cache_read": 180642604,
+      "input_tokens": 933247,
+      "output_tokens": 162518,
       "reasoning": 0
     }
   },
   "totals": {
     "cache_creation": 0,
-    "cache_read": 180225700,
-    "input_tokens": 469793,
-    "output_tokens": 157221,
+    "cache_read": 180642604,
+    "input_tokens": 933247,
+    "output_tokens": 162518,
     "reasoning": 0
   }
 }
