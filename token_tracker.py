@@ -1016,8 +1016,7 @@ def read_antigravity_dbs(conversation_dirs):
     response id, at the fuller of its saved counts. A response saved only in
     gen_metadata has no time of its own, so it takes the time of the response
     before it (or after it, when it is the first). A
-    cascade is covered when its database holds any usage, so the transcript
-    estimate never adds a second count for it.
+    cascade is covered when its database holds any usage.
     """
     paths = []
     for directory in conversation_dirs:
@@ -1106,6 +1105,10 @@ def read_antigravity_dbs(conversation_dirs):
     return calls, covered
 
 
+# Chats the last parse_antigravity() found on disk with no usage record of any kind.
+ANTIGRAVITY_UNCOUNTED = []
+
+
 def parse_antigravity():
     by_day = defaultdict(lambda: defaultdict(int))
     by_model = defaultdict(lambda: defaultdict(int))
@@ -1165,7 +1168,7 @@ def parse_antigravity():
     # 1. Exact usage from Antigravity's local language server (RPC): GetCascadeTrajectoryGeneratorMetadata
     # returns each model call's real token usage. Ask about the loaded cascades AND every cascade with a
     # transcript on disk. One cascade failing never stops the rest, and a cascade counts as covered only
-    # once the server returned usage for it, so the transcript-size fallback still catches the others.
+    # once the server returned usage for it; the others are listed as uncounted.
     def rpc_post(port, token, ctx, method, body, timeout=3):
         req = urllib.request.Request(
             f"https://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/{method}",
@@ -1252,148 +1255,13 @@ def parse_antigravity():
             if got:
                 active_cascade_ids.add(cascade_id)
 
-    # 2. Transcript-size fallback for cascades the RPC did not answer: tokens = characters / 4.
-    seen = set()
-    fallback_transcripts_scanned = 0
-    fallback_invocations_estimated = 0
-
-    for f in files:
-        parts = os.path.normpath(f).split(os.sep)
-        conv_id = parts[-4] if len(parts) >= 4 else "unknown_conv"
-        
-        # Skip active sessions that were already queried via RPC
-        if conv_id in active_cascade_ids:
-            continue
-            
-        try:
-            fh = open(f, encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-            
-        fallback_transcripts_scanned += 1
-        with fh:
-            accumulated_chars = 0
-            last_model_call_accumulated_chars = 0
-            current_model = "gemini-3-flash-preview"  # Default fallback (most Antigravity sessions)
-            for idx, line in enumerate(fh):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                
-                # Check for model setting changes (only in user input or system generated blocks)
-                content = rec.get("content") or ""
-                # More specific regex to ensure we are in a settings change block
-                match = re.search(r"<USER_SETTINGS_CHANGE>\s*The user changed setting `Model Selection` from .*? to (.*?)(?:\.\s|\.$|$)", content)
-                if match:
-                    model_candidate = match.group(1).strip()
-                    name_lower = model_candidate.lower()
-                    if "gemini 3.5 flash (high)" in name_lower:
-                        current_model = "gemini-3.5-flash-high"
-                    elif "gemini 3.5 flash (medium)" in name_lower:
-                        current_model = "gemini-3.5-flash-medium"
-                    elif "gemini 3.5 flash (low)" in name_lower:
-                        current_model = "gemini-3.5-flash-low"
-                    elif "gemini 3.5 pro" in name_lower:
-                        current_model = "gemini-3.5-pro"
-                    elif "gemini 3.5 flash" in name_lower:
-                        current_model = "gemini-3.5-flash"
-                    elif "gemini 3.1 pro (high)" in name_lower:
-                        current_model = "gemini-3.1-pro-high"
-                    elif "gemini 3.1 pro (low)" in name_lower:
-                        current_model = "gemini-3.1-pro-low"
-                    elif "claude sonnet 4.6" in name_lower:
-                        current_model = "claude-sonnet-4-6-thinking"
-                    elif "claude opus 4.6" in name_lower:
-                        current_model = "claude-opus-4-6-thinking"
-                    elif "gpt-5.6 sol" in name_lower or "gpt 5.6 sol" in name_lower:
-                        current_model = "gpt-5.6-sol"
-                    elif "gpt-5.6 terra" in name_lower or "gpt 5.6 terra" in name_lower:
-                        current_model = "gpt-5.6-terra"
-                    elif "gpt-5.6 luna" in name_lower or "gpt 5.6 luna" in name_lower:
-                        current_model = "gpt-5.6-luna"
-                    elif "gpt-oss 120b" in name_lower or "gpt-oss 128b" in name_lower:
-                        current_model = "gpt-oss-120b-medium"
-                    elif "gemini 3 flash" in name_lower:
-                        current_model = "gemini-3-flash-preview"
-                    elif "gemini 3" in name_lower:
-                        current_model = "gemini-3-flash-preview"
-                    else:
-                        current_model = model_candidate
-
-                ts = parse_ts(rec)
-                if ts is None or ts < CUTOFF or ts > LIMIT_UPPER:
-                    continue
-                
-                thinking = rec.get("thinking") or ""
-                tool_calls = str(rec.get("tool_calls") or "")
-                step_chars = len(content) + len(thinking) + len(tool_calls)
-                
-                source = rec.get("source")
-                step_type = rec.get("type")
-                
-                # Deduplicate step calls
-                step_uid = f"{conv_id}_{idx}"
-                if step_uid in seen:
-                    continue
-                seen.add(step_uid)
-                
-                if source == "MODEL" and step_type == "PLANNER_RESPONSE":
-                    # Estimate token usage
-                    ot = max(1, step_chars // 4)
-                    total_in = (accumulated_chars // 4) + 6000
-                    
-                    if last_model_call_accumulated_chars > 0:
-                        cr = (last_model_call_accumulated_chars // 4) + 6000
-                        it = max(0, total_in - cr)
-                    else:
-                        cr = 0
-                        it = total_in
-                        
-                    last_model_call_accumulated_chars = accumulated_chars + step_chars
-                    
-                    day = ts.strftime("%Y-%m-%d")
-                    model = f"{current_model} (estimated)"
-                    
-                    by_day[day]["input_tokens"] += it
-                    by_day[day]["output_tokens"] += ot
-                    by_day[day]["cache_read_input_tokens"] += cr
-                    
-                    by_model[model]["input_tokens"] += it
-                    by_model[model]["output_tokens"] += ot
-                    by_model[model]["cache_read_input_tokens"] += cr
-                    
-                    totals["input_tokens"] += it
-                    totals["output_tokens"] += ot
-                    totals["cache_read_input_tokens"] += cr
-                    
-                    ALL_INVOCATIONS.append({
-                        "timestamp": ts,
-                        "source": "Antigravity (Fallback)",
-                        "model": model,
-                        "input_tokens": it,
-                        "output_tokens": ot,
-                        "cache_creation": 0,
-                        "cache_read": cr,
-                        "reasoning": 0,
-                        "exact": False,
-                        "session_id": conv_id,
-                        "source_file": os.path.basename(f)
-                    })
-                    fallback_invocations_estimated += 1
-                    records += 1
-                
-                accumulated_chars += step_chars
-                
-    total_transcripts_scanned = len(active_cascade_ids) + fallback_transcripts_scanned
-    return by_day, by_model, totals, total_transcripts_scanned, records, len(active_cascade_ids), rpc_scanned_invocations, fallback_invocations_estimated
-
-# --- Parse Codex Logs ---
-_CODEX_FIELDS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens",
-                 "output_tokens", "reasoning_output_tokens", "total_tokens")
+    # 2. A chat with a transcript but no usage record is named, never guessed at. The old counter took
+    # characters / 4 and charged the whole chat so far as cache reads on every reply, with no limit,
+    # so long chats came out several times too high. Chats keep their usage in conversations/*.db;
+    # days published before this are kept by fleet_dailies._would_lose_old_antigravity.
+    ANTIGRAVITY_UNCOUNTED[:] = sorted({conv_of(f) for f in files} - active_cascade_ids)
+    total_transcripts_scanned = len(active_cascade_ids) + len(ANTIGRAVITY_UNCOUNTED)
+    return by_day, by_model, totals, total_transcripts_scanned, records, len(active_cascade_ids), rpc_scanned_invocations, len(ANTIGRAVITY_UNCOUNTED)
 
 
 def _codex_counts(usage):
@@ -2213,10 +2081,10 @@ def run_cli_report():
     print(f"{'TOTAL':<12}{fmt(ti):>14}{fmt(to):>14}{fmt(tcr):>16}{fmt(trt):>14}\n")
 
     # 2. Antigravity report
-    a_day, a_model, a_totals, a_files, a_records, active_cnt, rpc_cnt, est_cnt = parse_antigravity()
-    print("--- Google Antigravity (Hybrid RPC & Estimation) [! partial - Antigravity retention starts ~2026-05-19; pre-May encrypted] ---")
-    print(f"Sessions scanned: {a_files} ({active_cnt} active via RPC + {a_files - active_cnt} fallback from disk)")
-    print(f"Invocations tracked: {a_records} ({rpc_cnt} exact via RPC + {est_cnt} estimated fallback)\n")
+    a_day, a_model, a_totals, a_files, a_records, active_cnt, rpc_cnt, uncounted = parse_antigravity()
+    print("--- Google Antigravity (chat databases and RPC) [! partial - Antigravity retention starts ~2026-05-19; pre-May encrypted] ---")
+    print(f"Sessions scanned: {a_files} ({active_cnt} with usage records + {uncounted} with none, not counted)")
+    print(f"Invocations tracked: {a_records}\n")
     hdr_ag = f"{'Day':<12}{'input':>14}{'output':>14}{'cache-read':>16}{'reasoning':>14}"
     print(hdr_ag)
     print("-" * len(hdr_ag))

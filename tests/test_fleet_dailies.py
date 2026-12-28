@@ -629,3 +629,17 @@ def test_export_replaces_a_final_day_when_the_counting_code_changed(tmp_path, mo
     fd.export_days(full[:1], machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path)
     rec = json.loads((tmp_path / "boxa" / "2026-07-01.json").read_text(encoding="utf-8"))
     assert rec["counter"] == "newcounter0002" and rec["invocations"] == 1
+
+
+def test_export_never_lowers_a_finished_day_from_the_retired_antigravity_counter(tmp_path, monkeypatch):
+    monkeypatch.setattr(fd, "counter_fingerprint", lambda *a: "old")
+    old = [_inv("2026-07-01", source="Antigravity (Fallback)", exact=False, input_tokens=9, cache_read=900)]
+    fd.export_days(old, machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path)
+    day_file = tmp_path / "boxa" / "2026-07-01.json"
+    before = day_file.read_text(encoding="utf-8")
+    monkeypatch.setattr(fd, "counter_fingerprint", lambda *a: "new")
+    low = [_inv("2026-07-01", source="Antigravity (DB)", input_tokens=9, cache_read=90)]
+    assert fd.export_days(low, machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path) == []
+    assert day_file.read_text(encoding="utf-8") == before
+    more = [_inv("2026-07-01", source="Antigravity (DB)", input_tokens=9, cache_read=9000)]
+    assert fd.export_days(more, machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path) == [day_file]

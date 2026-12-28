@@ -108,8 +108,8 @@ def test_audit_rubric_is_ten_points_and_runs():
 
 def test_antigravity_rpc_asks_about_archived_cascades_and_survives_one_failure(tmp_path, monkeypatch):
     """Cascades with a transcript on disk are asked over RPC too (not only the loaded ones); a cascade
-    the server answers is counted exact and skipped by the characters/4 fallback; one that errors falls
-    back to the transcript estimate without stopping the rest."""
+    the server answers is counted; one that errors is listed as uncounted, never estimated, and does not
+    stop the rest."""
     import io
     from datetime import datetime as _dt
     brain = tmp_path / "brain"
@@ -142,6 +142,6 @@ def test_antigravity_rpc_asks_about_archived_cascades_and_survives_one_failure(t
     by_day, by_model, totals, *_rest = tt.parse_antigravity()
     assert sorted(asked) == ["archived-err", "archived-ok"]
     exact = [k for k in by_model if "(estimated)" not in k]
-    est = [k for k in by_model if "(estimated)" in k]
     assert exact and by_model[exact[0]]["cache_read_input_tokens"] == 100
-    assert est, "the cascade the RPC could not answer still falls back to the transcript estimate"
+    assert len(by_model) == 1 and totals["cache_read_input_tokens"] == 100
+    assert tt.ANTIGRAVITY_UNCOUNTED == ["archived-err"] and _rest[-1] == 1
