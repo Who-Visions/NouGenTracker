@@ -440,6 +440,16 @@ export function createStore(db) {
     async hoursReceivedSince(received_at) {
       return all('SELECT DISTINCT owner, substr(at, 1, 13) AS hour FROM turns WHERE received_at > ?', received_at);
     },
+    // Which of these Antigravity chats have been filed per step, on any day.
+    async steppedChats(owner, sessions) {
+      return all(`SELECT DISTINCT lane, session_id FROM turns WHERE owner = ? AND session_id IN (SELECT value FROM json_each(?))
+                   AND request_id LIKE 'agy-step-%'`, owner, JSON.stringify(sessions));
+    },
+    async turnHoursOfNewSteps(received_at) {
+      return all(`SELECT DISTINCT t.owner, t.at FROM (SELECT DISTINCT owner, session_id FROM turns WHERE received_at > ? AND request_id LIKE 'agy-step-%') s
+                    JOIN turns t ON t.owner = s.owner AND t.session_id = s.session_id
+                   WHERE t.request_id LIKE 'agy-%' AND t.request_id NOT LIKE 'agy-step-%' AND t.duplicate_of IS NULL`, received_at);
+    },
     async requeuedDays() {
       return all("SELECT substr(key, 12) AS item, key, created_at FROM settings WHERE key LIKE 'dedupe_day:%'");
     },
