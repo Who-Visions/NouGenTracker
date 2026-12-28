@@ -15,6 +15,8 @@ const DAILY_LANES = { 'xoah-muse': 'xoah' };
 // both were first filed (Dave confirmed 2026-12-27). Matched by request id because meta-app has since
 // recounted its side. Its Dec 1 to 8 rows never matched, so they still count.
 const COPIED_DAILY = { lane: 'htch-runtime-dailies-backfill', of: 'meta-app-dailies-backfill', id: /^dailies:htch-runtime:(2026-11-(?:19|2\d|30)):muse-spark$/ };
+// Antigravity's hook has filed a chat per turn (agy-<chat>-t3-<model>) and per step (agy-step-<chat>-s3-<model>).
+const AGY_CHAT = /^agy-(step-)?([0-9a-f]{8})-[ts]\d+/;
 // Live turns stand in for a daily once they hold this share of a model's tokens; below it they have gaps.
 export const LIVE_COVERS = 0.99;
 export const MAX_DAYS = 25;
@@ -89,6 +91,13 @@ export function markDuplicates(rows, extraLanes = {}, inDay = () => true) {
   for (const r of rows) {
     const mark = replacedDaily(r, rows);
     if (mark) marks.set(r.id, mark);
+  }
+  // One Antigravity chat filed both per turn and per step: keep the way that holds more of its day.
+  const chats = groupBy(left().filter(inDay), (r) => { const m = AGY_CHAT.exec(r.request_id); return m && JSON.stringify([r.lane, m[2]]); });
+  for (const chat of chats.values()) {
+    const steps = chat.filter((r) => AGY_CHAT.exec(r.request_id)[1]);
+    const turns = chat.filter((r) => !AGY_CHAT.exec(r.request_id)[1]);
+    if (steps.length && turns.length) for (const r of sum(turns) > sum(steps) ? steps : turns) marks.set(r.id, `copy:${r.lane}`);
   }
   // The same request under two lane names of one machine: keep the fuller row, then the tool's own lane.
   const own = (r) => (r.lane.endsWith('-claude-code') ? 0 : 1);

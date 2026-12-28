@@ -61,3 +61,35 @@ def test_identical_calls_in_the_same_second_are_both_counted(tmp_path):
     calls, _ = tt.read_antigravity_dbs([str(tmp_path)])
 
     assert len(calls) == 2
+
+
+def usage(enum, it, ot, cr, response):
+    return num(1, enum) + num(2, it) + num(3, ot) + num(5, cr) + msg(11, response)
+
+
+def answered(when, *counts):
+    return msg(1, num(1, when)) + msg(9, usage(*counts))
+
+
+def generated(*counts, name=b"gemini-4-neon"):
+    return msg(1, msg(4, usage(*counts)) + msg(19, name))
+
+
+def test_a_response_counts_once_at_its_fuller_copy(tmp_path):
+    steps = [answered(1_790_000_000, 7, 100, 20, 0, b"r1"), answered(1_790_000_060, 7, 50, 5, 900, b"r2")]
+    make_db(tmp_path / "aaa.db", steps, [generated(7, 100, 20, 900, b"r1"), generated(7, 50, 1, 0, b"r2")])
+    make_db(tmp_path / "fork.db", [answered(1_790_000_099, 7, 100, 20, 0, b"r1")])
+
+    calls, _ = tt.read_antigravity_dbs([str(tmp_path)])
+
+    assert [(c["input_tokens"], c["output_tokens"], c["cache_read"]) for c in calls] == [(100, 20, 900), (50, 5, 900)]
+
+
+def test_a_response_saved_only_in_gen_metadata_counts_at_the_time_before_it(tmp_path):
+    gens = [generated(7, 1, 1, 1, b"r0"), generated(7, 2, 2, 2, b"r1"), generated(8, 3, 3, 3, b"r2", name=b"gemini-4-argon")]
+    make_db(tmp_path / "aaa.db", [answered(1_790_000_000, 7, 2, 2, 2, b"r1")], gens)
+
+    calls, _ = tt.read_antigravity_dbs([str(tmp_path)])
+
+    assert sorted((c["input_tokens"], c["epoch"], c["model"]) for c in calls) == [
+        (1, 1_790_000_000, "gemini-4-neon"), (2, 1_790_000_000, "gemini-4-neon"), (3, 1_790_000_000, "gemini-4-argon")]

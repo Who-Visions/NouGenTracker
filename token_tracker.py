@@ -968,6 +968,8 @@ def locate_antigravity_rpc():
 # field 9 is the usage message (1 model enum, 2 input, 3 output, 4 cache write,
 # 5 cache read) and field 1 is the call time (1 epoch seconds, 2 nanos). Only those
 # numbers and the model id are read; no prompt or reply text is touched.
+# Usage field 11 is Antigravity's own response id. gen_metadata repeats the usage of
+# the same response, and either copy can be missing or hold a partial count.
 def _pb_fields(buf):
     """Top-level (field, wire type, value) triples of one protobuf message."""
     def varint(i):
@@ -1010,7 +1012,10 @@ def _pb_ints(buf):
 def read_antigravity_dbs(conversation_dirs):
     """(calls, covered cascade ids) from every conversations/*.db.
 
-    A call copied into a backup root or a forked cascade is counted once. A
+    A call copied into a backup root or a forked cascade is counted once, by its
+    response id, at the fuller of its saved counts. A response saved only in
+    gen_metadata has no time of its own, so it takes the time of the response
+    before it (or after it, when it is the first). A
     cascade is covered when its database holds any usage, so the transcript
     estimate never adds a second count for it.
     """
@@ -1019,7 +1024,7 @@ def read_antigravity_dbs(conversation_dirs):
         if os.path.isdir(directory):
             paths += [os.path.join(directory, n) for n in sorted(os.listdir(directory)) if n.endswith(".db")]
 
-    names, raw, covered, seen = {}, [], set(), set()
+    names, own_names, raw, covered, seen = {}, {}, [], set(), {}
     for path in paths:
         cascade = os.path.basename(path)[:-3]
         try:
@@ -1028,27 +1033,36 @@ def read_antigravity_dbs(conversation_dirs):
             continue
         try:
             steps = conn.execute("SELECT metadata FROM steps ORDER BY idx").fetchall()
-            gens = conn.execute("SELECT data FROM gen_metadata").fetchall()
+            gens = conn.execute("SELECT data FROM gen_metadata ORDER BY idx").fetchall()
         except sqlite3.Error:
             continue
         finally:
             conn.close()
 
+        generated = []
         for (data,) in gens:
             try:
                 head = _pb_sub(data, 1)
                 usage, name = _pb_sub(head, 4), _pb_sub(head, 19)
-                if usage and name:
-                    names.setdefault(_pb_ints(usage).get(1), name.decode("utf-8"))
+                if not usage:
+                    continue
+                counts, response = _pb_ints(usage), _pb_sub(usage, 11)
+                if name:
+                    names.setdefault(counts.get(1), name.decode("utf-8"))
+                    if response:
+                        own_names.setdefault(response, name.decode("utf-8"))
             except (ValueError, IndexError, TypeError):
                 continue
+            tokens = tuple(counts.get(n, 0) for n in (2, 3, 4, 5))
+            if response and any(tokens):
+                generated.append((response, counts.get(1), tokens))
 
         for (meta,) in steps:
             try:
                 usage, stamp = _pb_sub(meta or b"", 9), _pb_sub(meta or b"", 1)
                 if not usage or not stamp:
                     continue
-                counts, clock = _pb_ints(usage), _pb_ints(stamp)
+                counts, clock, response = _pb_ints(usage), _pb_ints(stamp), _pb_sub(usage, 11)
                 when, nanos = clock.get(1), clock.get(2, 0)
             except (ValueError, IndexError, TypeError):
                 continue
@@ -1056,16 +1070,32 @@ def read_antigravity_dbs(conversation_dirs):
             if not when or not any(tokens):
                 continue
             covered.add(cascade)
-            # Nanoseconds keep two real calls in one second apart; a copy keeps both.
-            key = (when, nanos, counts.get(1)) + tokens
+            # Older rows without a response id: nanoseconds keep two real calls in one
+            # second apart, and a copy keeps both.
+            key = response or (when, nanos, counts.get(1)) + tokens
             if key not in seen:
-                seen.add(key)
-                raw.append((cascade, key))
+                seen[key] = len(raw)
+                raw.append([cascade, when, counts.get(1), tokens, response])
+            elif sum(tokens) > sum(raw[seen[key]][3]):
+                raw[seen[key]][3] = tokens
+
+        when = next((raw[seen[r]][1] for r, _, _ in generated if r in seen), None)
+        for response, enum, tokens in generated:
+            if response in seen:
+                row = raw[seen[response]]
+                when = row[1]
+                if sum(tokens) > sum(row[3]):
+                    row[3] = tokens
+            elif when:
+                covered.add(cascade)
+                seen[response] = len(raw)
+                raw.append([cascade, when, enum, tokens, response])
 
     calls = []
-    for cascade, (when, _, enum, it, ot, cc, cr) in raw:
+    for cascade, when, enum, (it, ot, cc, cr), response in raw:
         calls.append({
-            "cascade": cascade, "epoch": when, "model": names.get(enum) or f"antigravity-model-{enum}",
+            "cascade": cascade, "epoch": when,
+            "model": own_names.get(response) or names.get(enum) or f"antigravity-model-{enum}",
             "input_tokens": it, "output_tokens": ot, "cache_creation": cc, "cache_read": cr,
         })
     return calls, covered

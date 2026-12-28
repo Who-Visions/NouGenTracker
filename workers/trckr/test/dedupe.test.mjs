@@ -403,3 +403,14 @@ test('Mac dailies that were not replaced, or have no exact count beside them, st
   await dedupe(store);
   assert.equal(await total(store), 17);
 });
+
+test('an Antigravity chat filed per turn and per step counts once, from the fuller one', async () => {
+  const { d1, store } = setup();
+  const agy = (id, tokens) => put(d1, { lane: 'antigravity', provider: 'google', model: 'gemini-4-neon', request_id: `agy-${id}-gemini-4-neon-low`, input_tokens: tokens });
+  agy('c432b9a9-t1', 100); agy('step-c432b9a9-s1', 60); agy('step-c432b9a9-s2', 60);   // steps hold more
+  agy('034afbd0-t1', 500); agy('step-034afbd0-s1', 90);                                 // turns hold more
+  agy('11111111-t1', 10); agy('step-22222222-s1', 10);                                  // two different chats
+  assert.equal(await total(store), 7);
+  await dedupe(store);
+  assert.equal(await total(store), 5);
+});
