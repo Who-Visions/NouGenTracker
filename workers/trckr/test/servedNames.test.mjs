@@ -36,3 +36,19 @@ test('thinking and effort names price as the model they run', async () => {
   }
   assert.equal((await price(store, 'claude-made-up-thinking')).status, 'unpriced');
 });
+
+test("Antigravity's serving names price as Gemini 3.8 Flash and Gemini 4 Argon", async () => {
+  const store = freshStore();
+  await refreshAll(store, { fetchImpl: fixtureFetch(), now: clock('2026-11-24T06:00:00Z') });
+  const names = { 'gemini-3.8-flash': ['n', 's', 'p', 'control', 'tiered'], 'gemini-4-argon': ['trial', 'c'] };
+  for (const [base, tails] of Object.entries(names)) {
+    const want = await price(store, base, '2026-10-20T12:00:00Z', { provider: 'google' });
+    assert.equal(want.status, 'priced', base);
+    for (const tail of tails) {
+      const got = await price(store, `${base}-${tail}`, '2026-10-20T12:00:00Z', { provider: 'google' });
+      assert.equal(got.cost_usd, want.cost_usd, `${base}-${tail}`);
+      assert.match(got.price.basis, /serving name/);
+    }
+  }
+  for (const model of ['gemini-3.8-flash-zz', 'gemini-4-argon-zz']) assert.equal((await price(store, model)).status, 'unpriced', model);
+});
