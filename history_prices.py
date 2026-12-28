@@ -118,14 +118,27 @@ def refresh_for(days):
 
 
 def staged() -> int:
-    names = subprocess.run(["git", "diff", "--cached", "--name-only", "--", "dailies/"],
-                           cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    paths, problem = refresh_for(re.findall(r"^dailies/[^/]+/(\d{4}-\d{2}-\d{2})\.json$", names, re.M))
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+
+    daily = r"dailies/[^/]+/(\d{4}-\d{2}-\d{2})\.json$"
+    days = re.findall("^" + daily, git("diff", "--cached", "--name-only", "--", "dailies/"), re.M)
+    if not any(since <= day <= until for day in days for since, until in PARITY_WINDOWS):
+        return 0
+    # The rebuild reads the files on disk. Any daily that differs from what is being
+    # committed would put numbers in the fixture that the commit does not hold.
+    loose = [line[3:] for line in git("status", "--porcelain", "-uall", "--", "dailies/").splitlines()
+             if line[1] != " " and re.search(daily, line)]
+    if loose:
+        print(f"price files not rebuilt: {len(loose)} daily file(s) have unstaged changes, first "
+              f"{loose[0]}. Stage or stash them, then commit again.", file=sys.stderr)
+        return 1
+    paths, problem = refresh_for(days)
     if problem:
         print(problem, file=sys.stderr)
         return 1
     if paths:
-        subprocess.run(["git", "add", "--", *map(str, paths)], cwd=ROOT, check=True)
+        git("add", "--", *map(str, paths))
     return 0
 
 

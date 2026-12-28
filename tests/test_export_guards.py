@@ -1,6 +1,7 @@
 """A day no model could have produced is not published, and the Worker's price
 files move in the same commit as the settled days they are built from."""
 import json
+import subprocess
 from datetime import date, datetime
 
 import pytest
@@ -100,3 +101,54 @@ def test_a_machine_with_other_prices_does_not_rewrite_published_rates(built, mon
 
 def test_the_committed_table_is_readable():
     assert hp.committed_table()["gemini-3.8-flash"]
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                              cwd=tmp_path, check=True, capture_output=True, text=True).stdout
+    git("init", "-q")
+    for day in ("2026-11-20", "2026-11-21", "2026-12-26"):
+        path = tmp_path / "dailies" / "boxa" / f"{day}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    rebuilt = tmp_path / "prices.js"
+
+    def refresh(days):
+        rebuilt.write_text(",".join(days))
+        return [rebuilt], None
+
+    monkeypatch.setattr(hp, "ROOT", tmp_path)
+    monkeypatch.setattr(hp, "refresh_for", refresh)
+    git.edit = lambda day, text: (tmp_path / "dailies" / "boxa" / f"{day}.json").write_text(text)
+    git.staged = lambda: git("diff", "--cached", "--name-only").split()
+    return git
+
+
+def test_the_hook_stages_the_price_files_with_a_settled_day(repo):
+    repo.edit("2026-11-20", "{ }")
+    repo("add", "dailies")
+    assert hp.staged() == 0
+    assert "prices.js" in repo.staged()
+
+
+@pytest.mark.parametrize("loose_day", ["2026-11-20", "2026-11-21", "2026-11-22"])
+def test_the_hook_refuses_when_disk_and_commit_differ(repo, capsys, loose_day):
+    """The same day partly staged, another edited day, and a new untracked day."""
+    repo.edit("2026-11-20", "{ }")
+    repo("add", "dailies")
+    repo.edit(loose_day, "{  }")
+    assert hp.staged() == 1
+    assert loose_day in capsys.readouterr().err
+    assert "prices.js" not in repo.staged()
+
+
+def test_the_hook_ignores_loose_files_when_no_settled_day_is_staged(repo):
+    repo.edit("2026-12-26", "{ }")
+    repo("add", "dailies")
+    repo.edit("2026-11-20", "{ }")
+    assert hp.staged() == 0
+    assert "prices.js" not in repo.staged()
