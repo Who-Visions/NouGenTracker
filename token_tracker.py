@@ -9,6 +9,7 @@ Aggregates token usage from:
 import glob
 import json
 import os
+import shutil
 import sys
 import subprocess
 import re
@@ -1262,6 +1263,11 @@ def parse_antigravity():
     ANTIGRAVITY_UNCOUNTED[:] = sorted({conv_of(f) for f in files} - active_cascade_ids)
     total_transcripts_scanned = len(active_cascade_ids) + len(ANTIGRAVITY_UNCOUNTED)
     return by_day, by_model, totals, total_transcripts_scanned, records, len(active_cascade_ids), rpc_scanned_invocations, len(ANTIGRAVITY_UNCOUNTED)
+
+
+# --- Parse Codex Logs ---
+_CODEX_FIELDS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens",
+                 "output_tokens", "reasoning_output_tokens", "total_tokens")
 
 
 def _codex_counts(usage):
@@ -3101,7 +3107,9 @@ if __name__ == "__main__" and (INSTALL_HOOKS or EXPORT or FLEET or VALIDATE):
             for _day in _stale_days:
                 for _f in _r["base"].glob(f"*{_day}*"):
                     if _f.is_file():
-                        _f.rename(_arch / _f.name)
+                        # Copied, not moved: export_days must still see the old day to refuse to
+                        # lower one it should keep, and a day with no logs left must not vanish.
+                        shutil.copy2(_f, _arch / _f.name)
                         _moved += 1
             print(f"  archived {_moved} stale file(s) -> {_arch}")
             _cmd = [sys.executable, os.path.abspath(__file__),

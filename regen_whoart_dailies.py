@@ -245,6 +245,8 @@ def collect_antigravity():
 
 
 def main():
+    raise SystemExit("Retired: this rebuilds days with the old Antigravity transcript counter, which "
+                     "counts too high. Use token_tracker.py --export.")
     day, mdl = collect()
     codex = collect_codex()
     agy_day, agy_mdl = collect_antigravity()

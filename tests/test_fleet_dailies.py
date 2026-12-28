@@ -643,3 +643,43 @@ def test_export_never_lowers_a_finished_day_from_the_retired_antigravity_counter
     assert day_file.read_text(encoding="utf-8") == before
     more = [_inv("2026-07-01", source="Antigravity (DB)", input_tokens=9, cache_read=9000)]
     assert fd.export_days(more, machine="boxa", today=date(2026, 7, 31), dailies_dir=tmp_path) == [day_file]
+
+
+def test_validate_fix_keeps_finished_days_from_the_retired_antigravity_counter(tmp_path):
+    """--validate --fix re-exports stale days; one with deleted chats must survive it, logs or no logs."""
+    import os
+    import shutil
+    import subprocess
+    import sys
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    repo.mkdir()
+    for f in pathlib.Path(fd.__file__).resolve().parent.glob("*.*"):
+        if f.suffix in (".py", ".json"):
+            shutil.copy(f, repo / f.name)
+    old = {"schema": fd.SCHEMA_VERSION, "counter": "0123456789ab", "machine": "boxa", "partial": False,
+           "invocations": 1, "estimated": {}, "models": {}, "sketch": [], "provider_stats": {}}
+    days = repo / "dailies" / "boxa"
+    days.mkdir(parents=True)
+    for day in ("2026-09-08", "2026-09-09"):
+        counts = {"input_tokens": 0, "output_tokens": 0, "cache_creation": 0, "cache_read": 5_000_000, "reasoning": 0}
+        rec = {**old, "date": day, "exact": counts, "totals": counts, "sources": {"Antigravity (Fallback)": counts}}
+        (days / f"{day}.json").write_text(json.dumps(rec), encoding="utf-8")
+    # A day in the current cohort, so the two above rank as stale.
+    now = {**old, "counter": fd.counter_fingerprint().replace(fd.DIRTY_SUFFIX, ""), "date": "2026-09-01",
+           "exact": {"input_tokens": 1}, "totals": {"input_tokens": 1}, "sources": {"Claude Code": {"input_tokens": 1}}}
+    (days / "2026-09-01.json").write_text(json.dumps(now), encoding="utf-8")
+    log = home / ".claude" / "projects" / "p" / "a.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"type": "assistant", "timestamp": "2026-09-08T16:00:00Z", "requestId": "r1", "uuid": "u1",
+                               "message": {"id": "m1", "model": "claude-opus-5-5",
+                                           "usage": {"input_tokens": 100, "output_tokens": 10}}}) + "\n", encoding="utf-8")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run(git + cmd, cwd=repo, check=True, capture_output=True)
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "NOUGEN_MACHINE": "boxa", "PYTHONIOENCODING": "utf-8"}
+    out = subprocess.run([sys.executable, "token_tracker.py", "--validate", "--fix"], cwd=repo, env=env,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    assert "archived 2 stale" in out.stdout, out.stdout[-2000:] + out.stderr[-2000:]
+    for day in ("2026-09-08", "2026-09-09"):
+        kept = json.loads((days / f"{day}.json").read_text(encoding="utf-8"))
+        assert kept["exact"]["cache_read"] == 5_000_000
