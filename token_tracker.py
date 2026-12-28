@@ -3021,7 +3021,7 @@ def backpedal_validate(_fd, machine=None):
     machine = machine or _fd.resolve_machine()
     base = _Path("dailies") / machine
     files = sorted((p for p in base.glob("*.json")), reverse=True)
-    parse_bad, negative, days = [], [], set()
+    parse_bad, negative, impossible, days = [], [], [], set()
 
     def _nums(o):
         if isinstance(o, dict):
@@ -3044,6 +3044,9 @@ def backpedal_validate(_fd, machine=None):
             continue
         if any(v < 0 for v in _nums(data)):
             negative.append(p.name)
+        _why = _fd.impossible_day(data) if isinstance(data, dict) else None
+        if _why:
+            impossible.append((p.name, _why))
 
     gaps = []
     if days:
@@ -3060,7 +3063,7 @@ def backpedal_validate(_fd, machine=None):
     return {
         "machine": machine, "base": base, "files": len(files),
         "range": (min(days), max(days)) if days else (None, None),
-        "parse_bad": parse_bad, "negative": negative, "gaps": gaps,
+        "parse_bad": parse_bad, "negative": negative, "impossible": impossible, "gaps": gaps,
         "stale": stale, "dirty": dirty,
     }
 
@@ -3074,13 +3077,16 @@ def backpedal_report(r):
           + (f"  {r['parse_bad'][:3]}" if r["parse_bad"] else ""))
     print(f"  negative totals:       {len(r['negative'])}"
           + (f"  {r['negative'][:3]}" if r["negative"] else ""))
+    print(f"  impossible counts:     {len(r['impossible'])}")
+    for _name, _why in r["impossible"]:
+        print(f"    {_name}: {_why}")
     print(f"  stale-cohort days:     {len(r['stale'])}"
           + (f"  {[d for _, d, _ in r['stale'][:6]]}" if r["stale"] else ""))
     print(f"  calendar days absent:  {len(r['gaps'])}  (idle or unexported — not a defect)")
     if r["dirty"]:
         print("  ⚠ working tree is dirty: exports made now get a +dirty stamp that can")
         print("    never rank as the current cohort. Commit before exporting.")
-    defects = bool(r["parse_bad"] or r["negative"] or r["stale"])
+    defects = bool(r["parse_bad"] or r["negative"] or r["impossible"] or r["stale"])
     print(f"  verdict: {'DEFECTS FOUND' if defects else 'clean'}")
     return defects
 
@@ -3123,7 +3129,8 @@ if __name__ == "__main__" and (INSTALL_HOOKS or EXPORT or FLEET or VALIDATE):
         # Sampled BEFORE the export: export_days() creates dailies/<machine>/,
         # so reading the known set afterwards can never see this machine as new.
         _known_before = _fd.known_machines()
-        _paths = _fd.export_days(ALL_INVOCATIONS)
+        _held = {}
+        _paths = _fd.export_days(ALL_INVOCATIONS, held=_held)
         _machine = _fd.resolve_machine()
         print()
         print("=" * 70)
@@ -3152,12 +3159,26 @@ if __name__ == "__main__" and (INSTALL_HOOKS or EXPORT or FLEET or VALIDATE):
             print(f"    re-export them:  python token_tracker.py "
                   f"--start {_lo} --end {_hi} --export")
 
-        if PUBLISH:
+        # The Worker's price table and parity fixture are built from settled days.
+        # Changing one without rebuilding them turns main's CI red.
+        import history_prices as _hp
+        _price_files, _price_problem = _hp.refresh_for([p.stem for p in _paths])
+        if _price_files:
+            print(f"  rebuilt {len(_price_files)} price file(s): commit them with these days")
+
+        if PUBLISH and not _price_problem:
             _ok, _msg = _fd.stamped_commit(
-                f"dailies({_machine}): publish {len(_paths)} day(s)", _paths
+                f"dailies({_machine}): publish {len(_paths)} day(s)", _paths + _price_files
             )
             print(f"  {'✓' if _ok else '·'} {_msg}")
             print("  push with: git push -u origin dailies/" + _machine)
+
+        for _day, _why in sorted(_held.items()):
+            print(f"  ✗ {_day} NOT written, impossible count: {_why}", file=sys.stderr)
+        if _price_problem:
+            print(f"  ✗ {_price_problem}", file=sys.stderr)
+        if _held or _price_problem:
+            sys.exit(3)
 
     if FLEET:
         # model_bill injected rather than imported, so fleet_dailies stays free

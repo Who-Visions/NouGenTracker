@@ -1,4 +1,14 @@
 #!/bin/sh
+# A settled daily and the Worker's price files must change in the same commit, or
+# main's CI goes red. Costs nothing unless a dailies file is staged.
+if ! git diff --cached --quiet -- dailies/ 2>/dev/null; then
+    for PY in python3 python; do
+        "$PY" -c "" >/dev/null 2>&1 || continue
+        "$PY" history_prices.py --staged || exit 1
+        break
+    done
+fi
+
 # Refuse a commit that touches files another machine has actively claimed.
 #
 # `relay claim take` announces work before it starts, and it only helps if
