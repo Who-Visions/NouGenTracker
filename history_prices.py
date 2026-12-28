@@ -10,11 +10,18 @@ It also writes a parity fixture: fleet_summary and canonical_summary totals for 
 workers/trckr/test/history.test.mjs checks the JS against on the same files.
 
     python history_prices.py            # rewrite both files
+    python history_prices.py --staged   # pre-commit: rebuild and stage them if a settled day is staged
+
+An export that changes a settled day calls refresh_for(), so the files move with the day.
 """
 from __future__ import annotations
 
 import json
+import re
+import subprocess
+import sys
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 import fleet_summary as fs
@@ -28,6 +35,7 @@ OUT_FIXTURE = ROOT / "workers" / "trckr" / "test" / "fixtures" / "history_parity
 PARITY_WINDOWS = [("2026-11-01", "2026-11-07"), ("2025-12-08", "2026-11-30")]
 
 
+@lru_cache(maxsize=None)
 def _rate(model: str, day: str):
     inp, out, cr, src = tt.price_for(model, day)
     return [float(inp), float(out), float(cr), str(src)]
@@ -73,8 +81,56 @@ def parity(since: str, until: str):
     }
 
 
-def main() -> int:
+def committed_table():
+    """The dated bands now in OUT_JS, or {} when it is missing or unreadable."""
+    try:
+        return json.loads(OUT_JS.read_text(encoding="utf-8").split("HISTORY_PRICES = ", 1)[1].rstrip().rstrip(";"))["dated"]
+    except (OSError, IndexError, KeyError, ValueError):
+        return {}
+
+
+def changed_rates(old, records):
+    """Published (model, day) rates this machine would now price differently."""
+    out = []
+    for rec in records:
+        for model in (rec.get("models") or {}):
+            band = next((b for b in old.get(model, []) if b["from"] <= rec["date"] <= b["until"]), None)
+            if band and band["rate"][:3] != _rate(model, rec["date"])[:3]:
+                out.append(f"{model} {rec['date']}")
+    return sorted(set(out))
+
+
+def refresh_for(days):
+    """Rebuild both files if any of `days` is settled. Returns (paths written, problem or None).
+
+    Rates come partly from this machine's price cache. A stale cache must not rewrite
+    published prices as a side effect of an export, so that is refused and named.
+    """
+    if not any(since <= day <= until for day in days for since, until in PARITY_WINDOWS):
+        return [], None
     records = fs._read_dailies(fs.DAILIES)
+    changed = changed_rates(committed_table(), records)
+    if changed:
+        return [], (f"price files not rebuilt: {len(changed)} published rate(s) would change, "
+                    f"first {changed[0]}. Check the prices, then run python history_prices.py")
+    main(records)
+    return [OUT_JS, OUT_FIXTURE], None
+
+
+def staged() -> int:
+    names = subprocess.run(["git", "diff", "--cached", "--name-only", "--", "dailies/"],
+                           cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    paths, problem = refresh_for(re.findall(r"^dailies/[^/]+/(\d{4}-\d{2}-\d{2})\.json$", names, re.M))
+    if problem:
+        print(problem, file=sys.stderr)
+        return 1
+    if paths:
+        subprocess.run(["git", "add", "--", *map(str, paths)], cwd=ROOT, check=True)
+    return 0
+
+
+def main(records=None) -> int:
+    records = records or fs._read_dailies(fs.DAILIES)
     table, flat = build_table(records)
     body = {
         "generated_by": "history_prices.py",
@@ -98,4 +154,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(staged() if "--staged" in sys.argv[1:] else main())

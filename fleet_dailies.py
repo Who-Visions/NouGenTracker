@@ -91,6 +91,14 @@ MINHASH_K = 64
 # tool and the standard threshold is the right place to start.
 OUTLIER_Z = 3.5
 
+#: The most tokens one model call can read: the largest context window any provider
+#: here sells. A call above it did not happen, so the counter is wrong, not the usage.
+CONTEXT_CEILING = int(os.environ.get("NOUGEN_CONTEXT_CEILING_TOKENS") or 1_048_576)
+
+#: Sources where one invocation is one model call. Muse and Codex records can cover
+#: several calls, so a large one there proves nothing.
+ONE_CALL_SOURCES = ("Antigravity", "Claude Code")
+
 REPO_ROOT = Path(__file__).resolve().parent
 DAILIES_DIR = REPO_ROOT / "dailies"
 TRACKER_SOURCE = REPO_ROOT / "token_tracker.py"
@@ -615,13 +623,56 @@ def totals_of(breakdown: Dict[str, Dict[str, int]]) -> Dict[str, int]:
     return out
 
 
+def _prompt_tokens(fields: Dict[str, Any]) -> int:
+    return sum(int(fields.get(k) or 0) for k in ("input_tokens", "cache_read", "cache_creation"))
+
+
+def impossible_calls(invocations: Iterable[Dict[str, Any]]) -> Dict[str, str]:
+    """{day: reason} for days holding a call that read more than any model can."""
+    worst: Dict[str, Tuple[int, int, str]] = {}
+    for inv in invocations:
+        source = str(inv.get("source") or "")
+        if not source.startswith(ONE_CALL_SOURCES):
+            continue
+        read, day = _prompt_tokens(inv), _day_of(inv)
+        if day and read > CONTEXT_CEILING:
+            count, top, name = worst.get(day, (0, 0, source))
+            worst[day] = (count + 1, max(top, read), source if read > top else name)
+    return {day: f"{count} call(s) over {CONTEXT_CEILING:,} tokens, largest {top:,} ({name})"
+            for day, (count, top, name) in worst.items()}
+
+
+def impossible_day(record: Dict[str, Any]) -> Optional[str]:
+    """Why a published day cannot be true, or None.
+
+    A daily keeps one call count for all its tools, so this gives one source every
+    call of the day. Only a day that fails even then is named.
+    """
+    calls = int(record.get("invocations") or 0)
+    for source, fields in sorted((record.get("sources") or {}).items()):
+        read = _prompt_tokens(fields)
+        if source.startswith(ONE_CALL_SOURCES) and calls and read > calls * CONTEXT_CEILING:
+            return (f"{source}: {read:,} tokens over at most {calls:,} calls is "
+                    f"{read // calls:,} per call, above {CONTEXT_CEILING:,}")
+    return None
+
+
 def export_days(
     invocations: Iterable[Dict[str, Any]],
     machine: Optional[str] = None,
     today: Optional[date] = None,
     dailies_dir: Optional[Path] = None,
+    held: Optional[Dict[str, str]] = None,
 ) -> List[Path]:
-    """Write one file per day this machine has usage for. Returns paths written."""
+    """Write one file per day this machine has usage for. Returns paths written.
+
+    A day with an impossible call is not written, so whatever was published stays.
+    Pass `held` to receive {day: reason} for those days.
+    """
+    invocations = list(invocations)
+    impossible = impossible_calls(invocations)
+    if held is not None:
+        held.update(impossible)
     machine = machine or resolve_machine()
     today = today or date.today()
     root = (dailies_dir or DAILIES_DIR) / machine
@@ -630,6 +681,8 @@ def export_days(
 
     written: List[Path] = []
     for day, bucket in sorted(rollup(invocations).items()):
+        if day in impossible:
+            continue
         record = {
             "schema": SCHEMA_VERSION,
             # Which counting code produced these numbers. `schema` says the file
