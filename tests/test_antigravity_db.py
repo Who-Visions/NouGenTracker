@@ -93,3 +93,15 @@ def test_a_response_saved_only_in_gen_metadata_counts_at_the_time_before_it(tmp_
 
     assert sorted((c["input_tokens"], c["epoch"], c["model"]) for c in calls) == [
         (1, 1_790_000_000, "gemini-4-neon"), (2, 1_790_000_000, "gemini-4-neon"), (3, 1_790_000_000, "gemini-4-argon")]
+
+
+def test_a_real_time_replaces_an_inferred_one_and_a_generated_only_fork_is_covered(tmp_path):
+    make_db(tmp_path / "aaa.db", [answered(1_790_000_000, 7, 2, 2, 2, b"r1")],
+            [generated(7, 2, 2, 2, b"r1"), generated(7, 3, 3, 3, b"r2")])
+    make_db(tmp_path / "bbb.db", [], [generated(7, 3, 3, 3, b"r2")])
+    make_db(tmp_path / "ccc.db", [answered(1_790_090_000, 7, 3, 3, 3, b"r2")])
+
+    calls, covered = tt.read_antigravity_dbs([str(tmp_path)])
+
+    assert sorted((c["input_tokens"], c["epoch"]) for c in calls) == [(2, 1_790_000_000), (3, 1_790_090_000)]
+    assert covered == {"aaa", "bbb", "ccc"}

@@ -1075,13 +1075,18 @@ def read_antigravity_dbs(conversation_dirs):
             key = response or (when, nanos, counts.get(1)) + tokens
             if key not in seen:
                 seen[key] = len(raw)
-                raw.append([cascade, when, counts.get(1), tokens, response])
-            elif sum(tokens) > sum(raw[seen[key]][3]):
-                raw[seen[key]][3] = tokens
+                raw.append([cascade, when, counts.get(1), tokens, response, False])
+                continue
+            row = raw[seen[key]]
+            if row[5]:  # its time was only inferred from a neighbour; this is the real one
+                row[1], row[5] = when, False
+            if sum(tokens) > sum(row[3]):
+                row[3] = tokens
 
         when = next((raw[seen[r]][1] for r, _, _ in generated if r in seen), None)
         for response, enum, tokens in generated:
             if response in seen:
+                covered.add(cascade)
                 row = raw[seen[response]]
                 when = row[1]
                 if sum(tokens) > sum(row[3]):
@@ -1089,10 +1094,10 @@ def read_antigravity_dbs(conversation_dirs):
             elif when:
                 covered.add(cascade)
                 seen[response] = len(raw)
-                raw.append([cascade, when, enum, tokens, response])
+                raw.append([cascade, when, enum, tokens, response, True])
 
     calls = []
-    for cascade, when, enum, (it, ot, cc, cr), response in raw:
+    for cascade, when, enum, (it, ot, cc, cr), response, _ in raw:
         calls.append({
             "cascade": cascade, "epoch": when,
             "model": own_names.get(response) or names.get(enum) or f"antigravity-model-{enum}",
