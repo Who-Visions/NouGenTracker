@@ -15,6 +15,10 @@ const DAILY_LANES = { 'xoah-muse': 'xoah' };
 // both were first filed (Dave confirmed 2026-12-27). Matched by request id because meta-app has since
 // recounted its side. Its Dec 1 to 8 rows never matched, so they still count.
 const COPIED_DAILY = { lane: 'htch-runtime-dailies-backfill', of: 'meta-app-dailies-backfill', id: /^dailies:htch-runtime:(2026-11-(?:19|2\d|30)):muse-spark$/ };
+// Antigravity's hook has filed a chat per turn (agy-<chat>-t3-<model>) and per step (agy-step-<chat>-s3-<model>).
+const AGY_TURN = /^agy-[0-9a-f]{8}-t\d/;
+const AGY_STEP = /^agy-step-/;
+const chatKey = (r) => JSON.stringify([r.lane, r.session_id]);
 // Live turns stand in for a daily once they hold this share of a model's tokens; below it they have gaps.
 export const LIVE_COVERS = 0.99;
 export const MAX_DAYS = 25;
@@ -65,7 +69,8 @@ const groupBy = (rows, key) => {
 
 // One owner's rows for one Eastern day in, Map(row id -> duplicate_of) out. Rows for which inDay is false
 // are the neighbours' edges: they can be a copy's other half, but are not weighed against the daily.
-export function markDuplicates(rows, extraLanes = {}, inDay = () => true) {
+// stepped holds the chatKey of chats whose steps lie on other days.
+export function markDuplicates(rows, extraLanes = {}, inDay = () => true, stepped = []) {
   const marks = new Map();
   const left = () => rows.filter((r) => !isRollup(r) && !marks.has(r.id));
   const machine = (r) => laneMachine(r.lane, extraLanes);
@@ -90,6 +95,11 @@ export function markDuplicates(rows, extraLanes = {}, inDay = () => true) {
     const mark = replacedDaily(r, rows);
     if (mark) marks.set(r.id, mark);
   }
+  // An Antigravity chat filed per step counts from its steps alone. A turn is dated when it ended but can
+  // hold usage from days before, so weighing the two day by day would count those days twice.
+  const chats = new Set(stepped);
+  for (const r of rows) if (AGY_STEP.test(r.request_id)) chats.add(chatKey(r));
+  for (const r of left()) if (AGY_TURN.test(r.request_id) && chats.has(chatKey(r))) marks.set(r.id, `copy:${r.lane}`);
   // The same request under two lane names of one machine: keep the fuller row, then the tool's own lane.
   const own = (r) => (r.lane.endsWith('-claude-code') ? 0 : 1);
   keepFirst(groupBy(left(), (r) => (machine(r) ? JSON.stringify([machine(r), r.request_id, baseModel(r.model)]) : null)), (a, b) => b.tokens - a.tokens || own(a) - own(b));
@@ -124,6 +134,8 @@ export async function dedupeTurns(store, { now = () => new Date(), maxDays = MAX
     const hour = Date.parse(`${r.hour}:00:00Z`);
     for (const t of [hour - EDGE_MS, hour + 3600000 + EDGE_MS - 1]) todo.add(`${easternDay(new Date(t))} ${r.owner}`);
   }
+  // Steps can arrive after the day of the turn they replace was judged.
+  for (const r of await store.turnHoursOfNewSteps(state.through)) todo.add(`${easternDay(new Date(r.at))} ${r.owner}`);
   // Days a row moved away from: nothing left there carries a new received_at.
   const requeued = await store.requeuedDays();
   for (const r of requeued) todo.add(r.item);
@@ -135,7 +147,9 @@ export async function dedupeTurns(store, { now = () => new Date(), maxDays = MAX
     const [from, to] = [day, addDays(day, 1)].map((d) => Date.parse(easternMidnightIso(d)));
     const rows = await store.dedupeRows(owner, new Date(from - EDGE_MS).toISOString(), new Date(to + EDGE_MS).toISOString());
     const inDay = (r) => Date.parse(r.at) >= from && Date.parse(r.at) < to;
-    const marks = markDuplicates(rows, extraLanes, inDay);
+    const chats = [...new Set(rows.filter((r) => AGY_TURN.test(r.request_id)).map((r) => r.session_id))];
+    const stepped = chats.length ? (await store.steppedChats(owner, chats)).map(chatKey) : [];
+    const marks = markDuplicates(rows, extraLanes, inDay, stepped);
     const updates = groupBy(rows.filter((r) => inDay(r) && (marks.get(r.id) || null) !== r.duplicate_of), (r) => marks.get(r.id) || '');
     for (const [mark, list] of updates) {
       await store.markDuplicateOf(list.map((r) => r.id), mark || null);

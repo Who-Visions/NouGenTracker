@@ -403,3 +403,29 @@ test('Mac dailies that were not replaced, or have no exact count beside them, st
   await dedupe(store);
   assert.equal(await total(store), 17);
 });
+
+const agy = (d1, id, day, o = {}) => put(d1, {
+  lane: 'antigravity', provider: 'google', model: 'gemini-4-neon', session_id: `${id.replace('step-', '').slice(0, 8)}-0000`,
+  request_id: `agy-${id}-gemini-4-neon-low`, at: `${day}T15:00:00Z`, ...o,
+});
+
+test('an Antigravity chat filed per turn and per step counts once, from its steps, across days', async () => {
+  const { d1, store } = setup();
+  agy(d1, 'step-c432b9a9-s1', '2026-11-23', { input_tokens: 400 });
+  agy(d1, 'step-c432b9a9-s2', '2026-12-18', { input_tokens: 8 });
+  agy(d1, 'c432b9a9-t1', '2026-12-18', { input_tokens: 720 });          // ended Dec 18, holds Nov 23 too
+  agy(d1, 'c432b9a9-t2', '2026-12-20');                                 // steps only on other days
+  agy(d1, '11111111-t1', '2026-12-18'); agy(d1, 'step-22222222-s1', '2026-12-18');   // two other chats
+  await dedupe(store);
+  assert.equal(await total(store), 4);
+});
+
+test('steps that arrive after the day of their turn was judged still replace it', async () => {
+  const { d1, store } = setup();
+  agy(d1, 'c432b9a9-t1', '2026-12-18');
+  await dedupe(store);
+  assert.equal(await total(store), 1);
+  agy(d1, 'step-c432b9a9-s1', '2026-11-23', { cost_nano: 3e9, received_at: '2026-12-27T12:01:00Z' });
+  await dedupe(store, { now: () => new Date('2026-12-27T12:05:00Z') });
+  assert.equal(await total(store), 3);
+});
