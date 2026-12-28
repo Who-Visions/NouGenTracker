@@ -76,6 +76,7 @@ COUNTING_SURFACE = (
     "parse_ts",
     "parse_claude",
     "parse_antigravity",
+    "read_antigravity_dbs",
     "parse_codex",
     "parse_gemini_cli",
     "parse_fleet_usage",
@@ -653,7 +654,7 @@ def export_days(
             "provider_stats": bucket["provider_stats"],
         }
         path = root / f"{day}.json"
-        if _would_shrink_final_day(path, record):
+        if _would_shrink_final_day(path, record) or _would_lose_old_antigravity(path, record):
             # A finished day was already published with more data than this
             # export saw (aged logs rotated away). Keep the full one.
             continue
@@ -690,6 +691,22 @@ def _would_shrink_final_day(path: Path, record: Dict[str, Any]) -> bool:
     if old.get("counter") != record.get("counter"):
         return False  # different counting code: a corrected (lower) count must be able to replace it
     return int(old.get("invocations") or 0) > int(record.get("invocations") or 0)
+
+
+def _would_lose_old_antigravity(path: Path, record: Dict[str, Any]) -> bool:
+    """True when `path` is a finished day from the retired Antigravity counter and `record` is lower.
+
+    Some of those chats have since been deleted, so a lower count from the files left is no proof the
+    day was lower. Such a day changes only by hand, after its calls are matched.
+    """
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if old.get("partial", True) or "Antigravity (Fallback)" not in (old.get("sources") or {}):
+        return False
+    size = lambda r: sum(sum((r.get(b) or {}).values()) for b in ("exact", "estimated"))
+    return size(old) > size(record)
 
 
 # --- aggregate ------------------------------------------------------------

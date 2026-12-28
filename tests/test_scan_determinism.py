@@ -1,6 +1,6 @@
 """Scan order must not decide which day a request is billed to.
 
-parse_claude and parse_antigravity both dedupe across every file they read,
+parse_claude and read_antigravity_dbs both dedupe across every file they read,
 so the FIRST copy of a duplicated id is the one counted — and its timestamp
 picks the day. If scan order is the filesystem's, two machines reading
 identical logs can attribute the same request to different days and disagree
@@ -13,7 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "token_tracker.py").read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE)
 
-DEDUPING_PARSERS = ("parse_claude", "parse_antigravity")
+DEDUPING_PARSERS = ("parse_claude", "read_antigravity_dbs")
 
 
 def _fn(name):
