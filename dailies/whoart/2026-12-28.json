@@ -1,0 +1,55 @@
+{
+  "counter": "d9d5e7dd5135",
+  "date": "2026-12-28",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 70775,
+    "input_tokens": 53254,
+    "output_tokens": 9169,
+    "reasoning": 0
+  },
+  "generated_at": "2026-12-29T02:25:42-05:00",
+  "generated_by": "antigravity",
+  "invocations": 3,
+  "machine": "whoart",
+  "models": {
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 70775,
+      "input_tokens": 53254,
+      "output_tokens": 9169,
+      "reasoning": 0
+    }
+  },
+  "partial": false,
+  "provider_stats": {},
+  "schema": 3,
+  "sketch": [
+    "20f0fa3550302707",
+    "ba0144298bd59c1a",
+    "e2cec1c132f72cfb"
+  ],
+  "sources": {
+    "Antigravity (DB)": {
+      "cache_creation": 0,
+      "cache_read": 70775,
+      "input_tokens": 53254,
+      "output_tokens": 9169,
+      "reasoning": 0
+    }
+  },
+  "totals": {
+    "cache_creation": 0,
+    "cache_read": 70775,
+    "input_tokens": 53254,
+    "output_tokens": 9169,
+    "reasoning": 0
+  }
+}
