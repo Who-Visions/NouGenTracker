@@ -1,0 +1,200 @@
+{
+  "counter": "d9d5e7dd5135",
+  "date": "2026-12-29",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 2441021,
+    "cache_read": 88811497,
+    "input_tokens": 501011,
+    "output_tokens": 343148,
+    "reasoning": 5455
+  },
+  "generated_at": "2026-12-29T02:40:00-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 427,
+  "machine": "phoebus",
+  "models": {
+    "claude-haiku-5-5": {
+      "cache_creation": 201522,
+      "cache_read": 0,
+      "input_tokens": 2,
+      "output_tokens": 338,
+      "reasoning": 0
+    },
+    "claude-opus-5-6": {
+      "cache_creation": 1642638,
+      "cache_read": 71540461,
+      "input_tokens": 550,
+      "output_tokens": 238569,
+      "reasoning": 0
+    },
+    "claude-sonnet-5-6": {
+      "cache_creation": 596861,
+      "cache_read": 7697148,
+      "input_tokens": 64,
+      "output_tokens": 66322,
+      "reasoning": 0
+    },
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 4880779,
+      "input_tokens": 253414,
+      "output_tokens": 18015,
+      "reasoning": 0
+    },
+    "gpt-6-astra": {
+      "cache_creation": 0,
+      "cache_read": 1938092,
+      "input_tokens": 159385,
+      "output_tokens": 10688,
+      "reasoning": 1506
+    },
+    "gpt-6-sol": {
+      "cache_creation": 0,
+      "cache_read": 2755017,
+      "input_tokens": 87596,
+      "output_tokens": 9216,
+      "reasoning": 3949
+    }
+  },
+  "partial": true,
+  "provider_stats": {
+    "Claude Code": {
+      "cache_hit_ratio": 0.9701,
+      "cache_write_tokens": 2441021,
+      "distinct_sessions": 6,
+      "peak_context_used_percent": 0.0,
+      "plan_types": [],
+      "rate_limits": {},
+      "total_tokens": 81984475,
+      "uncached_input_tokens": 2441637
+    },
+    "OpenAI Codex": {
+      "cache_hit_ratio": 0.95,
+      "distinct_sessions": 5,
+      "peak_context_used_percent": 33.76,
+      "plan_types": [
+        "plus"
+      ],
+      "rate_limits": {
+        "primary": {
+          "latest_used_percent": 26.0,
+          "peak_used_percent": 41.0,
+          "resets_at": 1798543973,
+          "window_minutes": 300
+        },
+        "secondary": {
+          "latest_used_percent": 11.0,
+          "peak_used_percent": 11.0,
+          "resets_at": 1799112703,
+          "window_minutes": 10080
+        }
+      },
+      "total_tokens": 4965449,
+      "uncached_input_tokens": 246981
+    }
+  },
+  "schema": 3,
+  "sketch": [
+    "00125d4c0d35e8eb",
+    "004d0761715d0074",
+    "0073abcf1736a47a",
+    "007ae70667acfec6",
+    "009a0ee7d9cb7c2c",
+    "0165fe7d432f49aa",
+    "01f13e544aeaf916",
+    "022f4b14b177e563",
+    "0265a10cbdf133da",
+    "037636e6e2375073",
+    "044387d6ee558601",
+    "045cca9e79a06b39",
+    "0477b48c500a1f99",
+    "0479e1d715c6b53e",
+    "060181092734bfc2",
+    "0680664bcdb87386",
+    "07122a0d911d170c",
+    "071b9e9b4b6e72e7",
+    "074a6f2b11c6e505",
+    "07a2340c371e691d",
+    "07eb33404e35469f",
+    "09259660eb6e6e15",
+    "092f7a194867daa8",
+    "0b0b8d55d856af9e",
+    "0bcfee2b8ed1a849",
+    "0c7f902b25a5fe99",
+    "0d5253b918335991",
+    "0e34428f881cecbe",
+    "113e8e8e764da7b6",
+    "123bee262927c49b",
+    "124a5a247b5cd795",
+    "1257c4da1b184c1a",
+    "12c93f04e7b43147",
+    "1365a61d19e6cfc8",
+    "13f459b10b3449df",
+    "15286c66852cefe4",
+    "165afa2431e3c19f",
+    "169241b5c29d28f3",
+    "1692ea60917150a2",
+    "173ca496cdb2c66d",
+    "197f4e058d309118",
+    "1bd9b27be05b1841",
+    "1c405d1a3ee8c966",
+    "1cedcec24a002148",
+    "1e22842c69bb2759",
+    "1f0354a5dac2fc90",
+    "1ff8032067ecba77",
+    "201ed8068bea8f0f",
+    "202b29e2a3523aaf",
+    "20ea11aae947d4e5",
+    "2356671ea60424b6",
+    "256e1b59de6143c0",
+    "25e1ec65d5ac14aa",
+    "26bda2056f3dcee2",
+    "2af3ab1de8585634",
+    "2b60d16c6eee701e",
+    "2b75147181d8bdf4",
+    "2b8253b34e7c0cd6",
+    "2bd2efe91f1524f9",
+    "2bee9cd4a62d3527",
+    "2cc6e37ad71ebdbe",
+    "2ccf448bcb221dea",
+    "2de9647848b2158d",
+    "2e518f2ac43ffa39"
+  ],
+  "sources": {
+    "Antigravity (DB)": {
+      "cache_creation": 0,
+      "cache_read": 4880779,
+      "input_tokens": 253414,
+      "output_tokens": 18015,
+      "reasoning": 0
+    },
+    "Claude Code": {
+      "cache_creation": 2441021,
+      "cache_read": 79237609,
+      "input_tokens": 616,
+      "output_tokens": 305229,
+      "reasoning": 0
+    },
+    "OpenAI Codex": {
+      "cache_creation": 0,
+      "cache_read": 4693109,
+      "input_tokens": 246981,
+      "output_tokens": 19904,
+      "reasoning": 5455
+    }
+  },
+  "totals": {
+    "cache_creation": 2441021,
+    "cache_read": 88811497,
+    "input_tokens": 501011,
+    "output_tokens": 343148,
+    "reasoning": 5455
+  }
+}
