@@ -1,5 +1,6 @@
 // NouGen//Trckr pages: the OAuth steps (same three-step rail as NouGen//Eye) and the live board,
 // in Trckr's own look: gold for money and radar green for live tracking on black glass, every price with its source.
+import { ICON_LINK } from './icons.js';
 import { fmtUsd } from './pricing/core.js';
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -71,7 +72,7 @@ const rail = (step) =>
 const abilities = () => `<ul>${ACCESS.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`;
 
 function authPage(title, body, step = 0, head = '') {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${head}
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${ICON_LINK}${head}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${CSS}${AUTH_CSS}</style></head>
 <body><main><div class="mark" aria-hidden="true">N//T</div>${step ? rail(step) : ''}${body}</main></body></html>`;
 }
@@ -187,7 +188,7 @@ pre{margin:8px 0 0;padding:12px 14px;border-radius:12px;background:rgba(0,0,0,.4
 `;
 
 function boardPage(title, body, { refresh } = {}) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${ICON_LINK}
 <meta name="viewport" content="width=device-width, initial-scale=1">${refresh ? `<meta http-equiv="refresh" content="${refresh}">` : ''}
 <title>${esc(title)}</title><meta name="description" content="Per-turn token and cost tracking with live provider price pools.">
 <style>${CSS}${BOARD_CSS}</style></head><body><div class="wrap">${body}

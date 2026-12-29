@@ -9,6 +9,7 @@ import { createMcp, TOOLS } from './mcp.js';
 import { fleetHistory, tenantHistory } from './history.js';
 import { dedupeTurns } from './dedupe.js';
 import { createBudgets, budgetText } from './budget.js';
+import { iconResponse } from './icons.js';
 import { MAX_RECEIPTS, normalizeReceipt } from './builtburned.js';
 import { boardView, connectView, startView } from './pages.js';
 import { SOURCES, refreshAll } from './pricing/pool.js';
@@ -228,6 +229,10 @@ export function makeApp(env, deps = {}) {
     const url = new URL(req.url);
     const base = baseFor(req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (req.method === 'GET') {
+      const icon = iconResponse(url.pathname);
+      if (icon) return icon;
+    }
     if (url.pathname === '/healthz') {
       let missing = [];
       try {
