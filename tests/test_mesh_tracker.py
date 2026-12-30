@@ -109,6 +109,7 @@ RUNTIME = [
     "scheduler/tracker_daily_publish.ps1", "scheduler/register_tracker_daily.ps1", "scheduler/export_window.py",
     "analysis/export_window.py", "history_prices.py", "muse_cache_estimate.py", "trckr_cache_schema_v2.py",
     "scheduler/install_nightly_sweep_windows.ps1", ".githooks/pre-commit", ".githooks/prepare-commit-msg",
+    "ticker/install-startup.ps1", "ticker/start.cmd",
     "README.md", "README.nougen.json",
 ]
 
