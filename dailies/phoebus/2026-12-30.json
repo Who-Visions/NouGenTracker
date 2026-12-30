@@ -1,0 +1,118 @@
+{
+  "counter": "d9d5e7dd5135",
+  "date": "2026-12-30",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 0,
+    "cache_read": 2261652,
+    "input_tokens": 48887,
+    "output_tokens": 8690,
+    "reasoning": 4987
+  },
+  "generated_at": "2026-12-30T00:23:02-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 41,
+  "machine": "phoebus",
+  "models": {
+    "gpt-6-sol": {
+      "cache_creation": 0,
+      "cache_read": 2261652,
+      "input_tokens": 48887,
+      "output_tokens": 8690,
+      "reasoning": 4987
+    }
+  },
+  "partial": true,
+  "provider_stats": {
+    "OpenAI Codex": {
+      "cache_hit_ratio": 0.9788,
+      "distinct_sessions": 2,
+      "peak_context_used_percent": 56.79,
+      "plan_types": [
+        "plus"
+      ],
+      "rate_limits": {
+        "primary": {
+          "latest_used_percent": 55.0,
+          "peak_used_percent": 55.0,
+          "resets_at": 1798621519,
+          "window_minutes": 300
+        },
+        "secondary": {
+          "latest_used_percent": 9.0,
+          "peak_used_percent": 9.0,
+          "resets_at": 1799208319,
+          "window_minutes": 10080
+        }
+      },
+      "total_tokens": 2324216,
+      "uncached_input_tokens": 48887
+    }
+  },
+  "schema": 3,
+  "sketch": [
+    "14a4c5ec0e861fa2",
+    "1848f3cb61a8dac2",
+    "18d909168d878d84",
+    "198b4b73dad6af4b",
+    "1d6c3a93cbbb6be0",
+    "2d3c22e62bb8e8c6",
+    "313368cd9e7f40e5",
+    "45886e80a57a2d6d",
+    "4933bb01b41c0c13",
+    "4c9c7532be16f7b9",
+    "4daac3b211d1974c",
+    "58c5aae0ce1d86c7",
+    "5d4720eddb3166b6",
+    "5e8f38b9b60c21fd",
+    "626b64e16f1d69ec",
+    "7190a705f3a1b3f9",
+    "78ec7fb0f1466f6c",
+    "79ee5f41f8df4db3",
+    "7fcb159ff07d9d26",
+    "8606fd3b4af2bdfe",
+    "883b1e2b4120dfe6",
+    "8b02cb0dc222a9b5",
+    "9003dd13f9bca0ac",
+    "943fab8f633c5ff1",
+    "947d35ca12104d91",
+    "a767cd5699a65d1a",
+    "ad1432f777839cf2",
+    "b1c28955f891516e",
+    "b2ddc560eab1a19e",
+    "c3583415b2b98256",
+    "c4fcb11b3d8d5fcc",
+    "cc789cc4e19c3c87",
+    "da25262141426f64",
+    "dcc653d178985bf1",
+    "e63b9322d18316b9",
+    "e7366e43d5b69909",
+    "e863664a76a7734a",
+    "e87dc3a36b966dad",
+    "ee496f6c48cdbb9c",
+    "ef2a5c540973f6e7",
+    "fdcf3120bb85b5f5"
+  ],
+  "sources": {
+    "OpenAI Codex": {
+      "cache_creation": 0,
+      "cache_read": 2261652,
+      "input_tokens": 48887,
+      "output_tokens": 8690,
+      "reasoning": 4987
+    }
+  },
+  "totals": {
+    "cache_creation": 0,
+    "cache_read": 2261652,
+    "input_tokens": 48887,
+    "output_tokens": 8690,
+    "reasoning": 4987
+  }
+}
