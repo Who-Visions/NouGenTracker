@@ -103,3 +103,59 @@ lane names. Every 5 minutes `src/dedupe.js` looks at the days that changed and m
 - A lane that carries a machine's own usage but is not named `<machine>-claude-code`, `-codex` or `-agy` goes in
   the `TRCKR_LANE_MACHINES` variable, as JSON: `{"lane":"machine"}`.
 - To undo: `UPDATE turns SET duplicate_of = NULL`, and take the pass out of `scheduled()`.
+
+## Native Codex receipts and daily coverage gate
+
+The local Tracker counts Codex's `token_count` events, but the Claude-only nightly
+sweep did not forward them. Use the same sweep (no second ledger) with explicitly
+configured machine and source. A local receipt is **measured tokens**, not a
+provider invoice. Its derived `codex-rollout:` ID is repeatable but is not a
+provider response ID. The existing Responses API adapter remains the preferred
+route when true provider request IDs are available. Hosted ChatGPT/Dot runtimes
+without an actual usage exporter remain **unmeasured**, not zero. Never infer
+provider counters from visible conversation text.
+
+Dry-run on the machine with authorized Codex logs (no ingestion):
+
+```sh
+python workers/trckr/hooks/trckr_nightly_sweep.py --hours 26 --dry-run \
+  --codex-sessions "$HOME/.codex/sessions" --codex-lane blade1tb-codex
+```
+
+Each accepted native increment must reconcile both its cumulative snapshot and
+last reported call, include the actual turn model, provider and timestamp,
+and have valid nested cache and reasoning counters. Duplicate snapshots and
+identical copies count once; malformed, multi-call, resume-prefix or missing
+counter events are recorded as gaps. Only usage/time/model/session metadata is
+sent, never transcript content. Reasoning stays inside output; cache reads are
+subtracted from gross input. An exact server acknowledgment is required; a
+plain HTTP 200 or wrong ID never proves acceptance.
+
+**Cutover:** after reviewing the dry run and checking for overlapping writers,
+choose a UTC boundary and one canonical machine lane. Do not backfill old
+periods blindly: old rollups/alternate request IDs may describe the same usage.
+Pass `--codex-not-before <reviewed ISO timestamp>` to enable writes, or configure
+`TRCKR_CODEX_SESSIONS`, `TRCKR_CODEX_LANE`, `TRCKR_CODEX_NOT_BEFORE` in the
+existing nightly scheduler environment. The current Claude path is unchanged
+until a Codex source is configured. A failure leaves source logs untouched;
+rerun the failed window after recovery (normal overlap is 26 hours).
+
+For every closed Eastern day, query `trckr_usage` with `group_by: lane`, the
+exact machine lane, and that day's offset-aware start/end; save the returned
+JSON. Compare the actual local daily, not an estimated usage report:
+
+```sh
+python workers/trckr/hooks/trckr_daily_coverage.py \
+  --daily dailies/blade1tb/2026-12-29.json --usage readback.json \
+  --lane blade1tb-codex --source 'OpenAI Codex'
+```
+
+The audit compares disjoint input/cache/output buckets, folds local reasoning
+back into gross output, reports missing sources/lanes and mismatches explicitly,
+and refuses partial days or mismatched windows. It supports explicit Claude
+Code, Codex, Antigravity and Gemini CLI machine lanes. A matching aggregate
+is not proof of request-level parity: independently verify session readback
+and stable receipt IDs before enabling a lane. Missing prices remain separate
+from measured tokens. Daily auditing is read-only; schedule the readback using
+an authorized tenant reader, not an ingest key. No live host registration,
+production deploy, data replay or hosted Dot exporter is implied by this code.

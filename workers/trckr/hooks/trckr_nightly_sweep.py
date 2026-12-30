@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import trckr_stop_hook as hook  # noqa: E402  (same directory)
+import trckr_codex_sweep as codex  # noqa: E402
 
 
 
@@ -160,7 +161,21 @@ def main(argv=None):
     ap.add_argument("--now", help="ISO8601 end of window (default: now)")
     ap.add_argument("--projects", default=str(PROJECTS))
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--codex-sessions", type=Path, default=os.environ.get("TRCKR_CODEX_SESSIONS"), help="Opt in to native Codex rollout sweep")
+    ap.add_argument("--codex-lane", default=os.environ.get("TRCKR_CODEX_LANE"), help="Canonical machine-codex lane, required with --codex-sessions")
+    ap.add_argument("--codex-not-before", default=os.environ.get("TRCKR_CODEX_NOT_BEFORE"), help="Reviewed cutover UTC timestamp; required to send Codex receipts")
     args = ap.parse_args(argv)
+    if bool(args.codex_sessions) != bool(args.codex_lane):
+        ap.error("--codex-sessions and --codex-lane must be supplied together")
+    cutover = None
+    if args.codex_sessions:
+        if not args.dry_run and not args.codex_not_before:
+            ap.error("--codex-not-before required for send; verify nonoverlap with other writers first")
+        if args.codex_not_before:
+            try:
+                cutover = codex.timestamp(args.codex_not_before)
+            except (ValueError, OverflowError):
+                ap.error("--codex-not-before must be an offset-aware ISO timestamp")
     end = parse_ts(args.now) if args.now else datetime.now(timezone.utc)
     if end.tzinfo is None:
         end = end.replace(tzinfo=ET)
@@ -168,20 +183,36 @@ def main(argv=None):
     start = end - timedelta(hours=args.hours)
     lane = default_lane()
     turns = collect(args.projects, lane, start, end)
+    gaps = {}
+    if args.codex_sessions:
+        try:
+            native, gaps, files = codex.collect(args.codex_sessions, args.codex_lane, max(start, cutover) if cutover else start, end)
+        except ValueError as exc:
+            print(f"Codex sweep refused: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps({"lane": args.codex_lane, "source": "codex-rollout", "files": files,
+                          "measured_turns": len(native), "gaps": gaps,
+                          "cutover": cutover.isoformat() if cutover else None,
+                          "coverage": "incomplete" if gaps or not native else "measured_rows_only"}))
+        # Existing Claude rows still drain when Codex has an unavailable source.
+        turns.extend(native)
     for (ln, day), (n, i, o, c) in summarize(turns).items():
         print(f"{ln} {day} turns={n} input={i} output={o} cache_read={c}")
     if not turns:
         print(f"{lane} NO ROWS in window {start.astimezone(ET):%Y-%m-%d %H:%M} to {end.astimezone(ET):%Y-%m-%d %H:%M} ET")
-        return 0
+        return 1 if gaps else 0
     if args.dry_run:
         print(f"dry-run: {len(turns)} turns not posted")
-        return 0
+        return 1 if gaps else 0
     key = load_key()
     if not key:
         return 2
-    ok, bad = send(turns, key)
-    print(f"posted={len(ok)} rejected_or_unsent={len(bad)}")
-    return 1 if bad else 0
+    local = [t for t in turns if t.get("client") != "codex"]
+    native = [t for t in turns if t.get("client") == "codex"]
+    ok, bad = send(local, key)
+    native_ok, native_bad = codex.send(native, key)
+    print(f"posted={len(ok) + len(native_ok)} rejected_or_unsent={len(bad) + len(native_bad)}")
+    return 1 if bad or native_bad or gaps else 0
 
 
 if __name__ == "__main__":
