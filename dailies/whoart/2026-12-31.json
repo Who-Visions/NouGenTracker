@@ -9,15 +9,15 @@
     "reasoning": 0
   },
   "exact": {
-    "cache_creation": 3541603,
-    "cache_read": 112343204,
-    "input_tokens": 857,
-    "output_tokens": 362057,
+    "cache_creation": 3570397,
+    "cache_read": 116841560,
+    "input_tokens": 905,
+    "output_tokens": 373967,
     "reasoning": 0
   },
-  "generated_at": "2026-12-31T16:09:35-05:00",
+  "generated_at": "2026-12-31T16:19:03-05:00",
   "generated_by": "antigravity",
-  "invocations": 409,
+  "invocations": 429,
   "machine": "whoart",
   "models": {
     "claude-haiku-5-5": {
@@ -28,24 +28,24 @@
       "reasoning": 0
     },
     "claude-sonnet-5-6": {
-      "cache_creation": 3520961,
-      "cache_read": 112318287,
-      "input_tokens": 851,
-      "output_tokens": 361011,
+      "cache_creation": 3549755,
+      "cache_read": 116816643,
+      "input_tokens": 899,
+      "output_tokens": 372921,
       "reasoning": 0
     }
   },
   "partial": true,
   "provider_stats": {
     "Claude Code": {
-      "cache_hit_ratio": 0.9694,
-      "cache_write_tokens": 3541603,
+      "cache_hit_ratio": 0.9703,
+      "cache_write_tokens": 3570397,
       "distinct_sessions": 7,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
-      "total_tokens": 116247721,
-      "uncached_input_tokens": 3542460
+      "total_tokens": 120786829,
+      "uncached_input_tokens": 3571302
     }
   },
   "schema": 3,
@@ -89,6 +89,7 @@
     "101e5b9218708299",
     "11a8ee869f34a283",
     "11ecfe7b66e729dd",
+    "1211b8b5cbc0c841",
     "12700ac19ddb16a1",
     "12a2da842c290100",
     "13af0a5a93b45d7e",
@@ -101,6 +102,7 @@
     "1a4b17cde74d4901",
     "1bac7dd1f7ae4cd5",
     "1cec60a2a3a97b5a",
+    "1df67be284825a0d",
     "1e599d35c28b1a0d",
     "1fc14a8676f687ba",
     "202d404d202a7baf",
@@ -111,24 +113,22 @@
     "2287401b726afc73",
     "231f48d550f1e6ba",
     "239401b8ee4c3e6c",
-    "24d4b244b1240e43",
-    "24d5436b890adb36",
-    "2518e35d546ba6a7"
+    "24d4b244b1240e43"
   ],
   "sources": {
     "Claude Code": {
-      "cache_creation": 3541603,
-      "cache_read": 112343204,
-      "input_tokens": 857,
-      "output_tokens": 362057,
+      "cache_creation": 3570397,
+      "cache_read": 116841560,
+      "input_tokens": 905,
+      "output_tokens": 373967,
       "reasoning": 0
     }
   },
   "totals": {
-    "cache_creation": 3541603,
-    "cache_read": 112343204,
-    "input_tokens": 857,
-    "output_tokens": 362057,
+    "cache_creation": 3570397,
+    "cache_read": 116841560,
+    "input_tokens": 905,
+    "output_tokens": 373967,
     "reasoning": 0
   }
 }
