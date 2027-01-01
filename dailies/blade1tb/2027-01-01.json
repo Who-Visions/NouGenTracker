@@ -1,0 +1,141 @@
+{
+  "counter": "d9d5e7dd5135",
+  "date": "2027-01-01",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 882368,
+    "cache_read": 56388733,
+    "input_tokens": 307362,
+    "output_tokens": 133477,
+    "reasoning": 0
+  },
+  "generated_at": "2027-01-01T02:49:17-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 223,
+  "machine": "blade1tb",
+  "models": {
+    "claude-sonnet-5-6": {
+      "cache_creation": 882368,
+      "cache_read": 45462731,
+      "input_tokens": 338,
+      "output_tokens": 87440,
+      "reasoning": 0
+    },
+    "gemini-4-neon": {
+      "cache_creation": 0,
+      "cache_read": 10926002,
+      "input_tokens": 307024,
+      "output_tokens": 46037,
+      "reasoning": 0
+    }
+  },
+  "partial": true,
+  "provider_stats": {
+    "Claude Code": {
+      "cache_hit_ratio": 0.981,
+      "cache_write_tokens": 882368,
+      "distinct_sessions": 4,
+      "peak_context_used_percent": 0.0,
+      "plan_types": [],
+      "rate_limits": {},
+      "total_tokens": 46432877,
+      "uncached_input_tokens": 882706
+    }
+  },
+  "schema": 3,
+  "sketch": [
+    "004348e70968c983",
+    "025c2d1f33d16c86",
+    "03bcf453c964ebe0",
+    "0628b5bd914e877a",
+    "065b4dbad6b6350c",
+    "0690bc91d205328c",
+    "09ec5f42c4404bdd",
+    "0a712f862a37d751",
+    "0a73f5047017701a",
+    "0bd6e660b1678cdf",
+    "0ccf4ea90aa84370",
+    "0dda658d94cd5ac4",
+    "0fd9d0cafc8109fd",
+    "107cad936fbb3181",
+    "110b3a9403f9ccc7",
+    "11bbfd6667f591cc",
+    "12d294e3e4ba7f4f",
+    "1357893b5a81b060",
+    "1775763f9f10d30e",
+    "179cece6133e6ab0",
+    "1976b4c39a90b30e",
+    "1a4a3bc65250ba35",
+    "1aed7d5519499288",
+    "1b4788dcb924c525",
+    "1ca6c34c06688da5",
+    "1cc3593f99f20b4c",
+    "1cda0fa465edc7a2",
+    "1e8099bbb7592de3",
+    "1ee46af91739a64c",
+    "221650923f78ba74",
+    "2334bae9cfc580fe",
+    "25ff83e79c771068",
+    "2626421120d65c9c",
+    "26d48f1123f5e7dd",
+    "26d92b502fc81121",
+    "2710fb3a98f9cb4d",
+    "27e5a17db7c25b30",
+    "28304c6135963235",
+    "28a20c8c9cb5957a",
+    "2b15f300b631b3b6",
+    "2ba437a28ed89826",
+    "2c700e7321abd385",
+    "2c7d82d7ac649f0a",
+    "2cdc549f6440bec0",
+    "2cde65237811684c",
+    "2d0d713876c0f5e9",
+    "2e2a43525d13d8ee",
+    "3301a4c4b2dd2bb6",
+    "337cb6dd9484096f",
+    "33f8adfcb0b88946",
+    "3472443398b71a53",
+    "34bf73a9f8eec6c2",
+    "35096160cee55fe9",
+    "351534e1131d6533",
+    "35b4e34af4a84912",
+    "36e4076a39f1ac53",
+    "38323986fdb0c48f",
+    "3a313d4358f464cb",
+    "3a97c5c9598d4f92",
+    "3accfe0c6a13e4c7",
+    "3addd711aee73b4c",
+    "3d9ef74ab6a2bb99",
+    "3e81c8b28d966d3f",
+    "3f09e9765e825663"
+  ],
+  "sources": {
+    "Antigravity (DB)": {
+      "cache_creation": 0,
+      "cache_read": 10926002,
+      "input_tokens": 307024,
+      "output_tokens": 46037,
+      "reasoning": 0
+    },
+    "Claude Code": {
+      "cache_creation": 882368,
+      "cache_read": 45462731,
+      "input_tokens": 338,
+      "output_tokens": 87440,
+      "reasoning": 0
+    }
+  },
+  "totals": {
+    "cache_creation": 882368,
+    "cache_read": 56388733,
+    "input_tokens": 307362,
+    "output_tokens": 133477,
+    "reasoning": 0
+  }
+}
