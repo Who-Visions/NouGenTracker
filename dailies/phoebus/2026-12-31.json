@@ -9,22 +9,22 @@
     "reasoning": 0
   },
   "exact": {
-    "cache_creation": 3376998,
-    "cache_read": 203846100,
-    "input_tokens": 3834836,
-    "output_tokens": 543834,
-    "reasoning": 58930
+    "cache_creation": 4648560,
+    "cache_read": 289098423,
+    "input_tokens": 4290454,
+    "output_tokens": 721346,
+    "reasoning": 78987
   },
-  "generated_at": "2026-12-31T16:05:15-05:00",
+  "generated_at": "2026-12-31T20:16:54-05:00",
   "generated_by": "claude-cli",
-  "invocations": 1116,
+  "invocations": 1511,
   "machine": "phoebus",
   "models": {
     "claude-sonnet-5-6": {
-      "cache_creation": 3376998,
-      "cache_read": 134820260,
-      "input_tokens": 1062,
-      "output_tokens": 311319,
+      "cache_creation": 4648560,
+      "cache_read": 214281002,
+      "input_tokens": 1626,
+      "output_tokens": 466066,
       "reasoning": 0
     },
     "gemini-4-neon": {
@@ -36,70 +36,77 @@
     },
     "gpt-6-astra": {
       "cache_creation": 0,
-      "cache_read": 471855,
-      "input_tokens": 110259,
-      "output_tokens": 2803,
-      "reasoning": 70
+      "cache_read": 1721183,
+      "input_tokens": 224354,
+      "output_tokens": 10409,
+      "reasoning": 864
     },
     "gpt-6-sol": {
       "cache_creation": 0,
-      "cache_read": 22449908,
-      "input_tokens": 816637,
-      "output_tokens": 56178,
-      "reasoning": 58860
+      "cache_read": 26992161,
+      "input_tokens": 1157596,
+      "output_tokens": 71337,
+      "reasoning": 78123
     }
   },
   "partial": true,
   "provider_stats": {
     "Claude Code": {
-      "cache_hit_ratio": 0.9756,
-      "cache_write_tokens": 3376998,
+      "cache_hit_ratio": 0.9788,
+      "cache_write_tokens": 4648560,
       "distinct_sessions": 6,
       "peak_context_used_percent": 0.0,
       "plan_types": [],
       "rate_limits": {},
-      "total_tokens": 138509639,
-      "uncached_input_tokens": 3378060
+      "total_tokens": 219397254,
+      "uncached_input_tokens": 4650186
     },
     "OpenAI Codex": {
-      "cache_hit_ratio": 0.9611,
-      "distinct_sessions": 19,
+      "cache_hit_ratio": 0.9541,
+      "distinct_sessions": 30,
       "peak_context_used_percent": 57.27,
       "plan_types": [
         "plus"
       ],
       "rate_limits": {
         "primary": {
-          "latest_used_percent": 47.0,
-          "peak_used_percent": 47.0,
-          "resets_at": 1798758639,
+          "latest_used_percent": 9.0,
+          "peak_used_percent": 85.0,
+          "resets_at": 1798778213,
           "window_minutes": 300
         },
         "secondary": {
-          "latest_used_percent": 93.0,
-          "peak_used_percent": 93.0,
+          "latest_used_percent": 100.0,
+          "peak_used_percent": 100.0,
           "resets_at": 1799208319,
           "window_minutes": 10080
         }
       },
-      "total_tokens": 23966570,
-      "uncached_input_tokens": 926896
+      "total_tokens": 30256027,
+      "uncached_input_tokens": 1381950
     }
   },
   "schema": 3,
   "sketch": [
+    "003868e94c84b879",
+    "0083f202a4495a11",
     "00f1d725535bdc87",
+    "0149154e6e1fe14e",
     "016341d3aac66e5a",
     "016a5fb7baf1a8db",
     "01a622ea9891b1c7",
     "01c9dc80829cb9e8",
     "01e914d815ece6b0",
     "01e94c4e2186d8bd",
+    "020a7f4b07ad54ed",
     "023ea5e14feaa9fc",
     "024a0575ba420358",
     "027f8dd5795fb4f7",
     "02bf7685bb7158bd",
+    "0305c6f4d36d76e7",
+    "035478fd6da1e252",
     "037b4019a10c0406",
+    "040aee437aaac812",
     "0424aab8d81ed913",
     "04381bece868a7e1",
     "0439234264eebbb6",
@@ -107,51 +114,44 @@
     "04b2c710f43e507a",
     "04b9f6c947044038",
     "0505f48c385d8a66",
+    "0509b61e5e379fd6",
     "0524da82402b25e3",
     "058ae2510f634d25",
+    "05a8a9608f732930",
     "05bbe1a0d9a424e6",
     "05e7ba615dd0875e",
+    "05feb95b94bcac1c",
+    "060c977667b62f92",
     "0652b601ae672299",
     "066625ea88b41863",
+    "06c78b030ac08c9d",
+    "07010b523130a0b8",
     "07050665c2a3d73f",
     "070c9e5649722adf",
     "074bd3ec3bc75dbd",
     "0756f912dc5a9798",
     "079b6472ee5a32ee",
+    "0844a195ad5ab3cf",
     "0844e6f459b9359d",
     "0898ced5ef42cea2",
     "08d2528f5b5dd5bf",
     "08d3c185d0a7ac31",
+    "090a52f5180200ab",
     "0917a9bf282cb7c1",
+    "094070c9b25a06a5",
     "097709e0b476dd62",
     "09a34b9f8312f77d",
     "0a0cd25871b21c86",
     "0a2df664e701041e",
     "0a5019aa8eb113ad",
+    "0a9473b5ed5b0dc6",
     "0b030f2ad2717d98",
     "0b0d7579a1505b5a",
+    "0bcb4bd4d0ba7aa3",
     "0bd5d5b0800bc65c",
+    "0bdeb2d31170f1a5",
     "0c267183e18c766b",
-    "0c6a253876a09016",
-    "0c9502af1b33e38e",
-    "0d25eed7733c8c84",
-    "0d6623e6ebdd3622",
-    "0d953b5fc04dc4fe",
-    "0db3a0ba237858e3",
-    "0dc4d8e393441287",
-    "0dfdd4923bb457bf",
-    "0e18030d9ced9e3c",
-    "0e183e96e10557a1",
-    "0e3a11b83a22241a",
-    "0eb2c90e71f86e4e",
-    "0ef0c0401a8b1e28",
-    "0f1c0c9893e207e4",
-    "0f2dabce918daa4a",
-    "100b19803b9c576c",
-    "10365a5612f00d92",
-    "104e510ad256bd8a",
-    "10c021a513d38910",
-    "112c9c6c0f94347a"
+    "0c6a253876a09016"
   ],
   "sources": {
     "Antigravity (DB)": {
@@ -162,25 +162,25 @@
       "reasoning": 0
     },
     "Claude Code": {
-      "cache_creation": 3376998,
-      "cache_read": 134820260,
-      "input_tokens": 1062,
-      "output_tokens": 311319,
+      "cache_creation": 4648560,
+      "cache_read": 214281002,
+      "input_tokens": 1626,
+      "output_tokens": 466066,
       "reasoning": 0
     },
     "OpenAI Codex": {
       "cache_creation": 0,
-      "cache_read": 22921763,
-      "input_tokens": 926896,
-      "output_tokens": 58981,
-      "reasoning": 58930
+      "cache_read": 28713344,
+      "input_tokens": 1381950,
+      "output_tokens": 81746,
+      "reasoning": 78987
     }
   },
   "totals": {
-    "cache_creation": 3376998,
-    "cache_read": 203846100,
-    "input_tokens": 3834836,
-    "output_tokens": 543834,
-    "reasoning": 58930
+    "cache_creation": 4648560,
+    "cache_read": 289098423,
+    "input_tokens": 4290454,
+    "output_tokens": 721346,
+    "reasoning": 78987
   }
 }
