@@ -126,11 +126,18 @@ def test_openai_markdown_standard_pro_cache_absence_and_tier_isolation():
     assert pricing_live.parse_openai_pricing(finetuning) == {}
 
 
-def test_google_parser_does_not_bill_audio_output_as_text():
-    parsed = pricing_live.parse_gemini_pricing((FIXTURES / "gemini_standard_catalog.html").read_text(encoding="utf-8"))
+@pytest.mark.parametrize("day,expected", [
+    ("2026-12-31", (.75, 3.75, .075)),
+    ("2027-01-01", (1.5, 7.5, .15)),
+])
+def test_google_parser_does_not_bill_audio_output_as_text(day, expected):
+    parsed = pricing_live.parse_gemini_pricing(
+        (FIXTURES / "gemini_standard_catalog.html").read_text(encoding="utf-8"),
+        as_of=day,
+    )
     assert "gemini-3.8-flash-tts" not in parsed
     assert "gemini-2.5-flash-image" not in parsed
-    assert parsed["gemini-3.8-flash"] == (.75, 3.75, .075)
+    assert parsed["gemini-3.8-flash"] == expected
 
 
 def test_lookup_is_a_copy_and_has_no_mutating_side_effect():

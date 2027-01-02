@@ -69,7 +69,8 @@ OFFICIAL = {
     "claude-opus-4-5": (5, 25, 0.5), "claude-opus-4-1": (15, 75, 1.5),
     "claude-sonnet-4-6": (3, 15, 0.3), "claude-sonnet-4-5": (3, 15, 0.3),
     "claude-haiku-4-5": (1, 5, 0.1), "claude-haiku-3-5": (0.8, 4, 0.08),
-    "gemini-3.6-flash": (0.75, 3.75, 0.075), "gemini-3.5-flash": (1.5, 9.0, 0.15),
+    # Gemini 3.6 Flash has a dated transition, tested separately below.
+    "gemini-3.5-flash": (1.5, 9.0, 0.15),
     "gemini-3.5-flash-lite": (0.3, 2.5, 0.03), "gemini-3.1-flash-lite": (0.25, 1.5, 0.025),
     "gemini-3.1-pro-preview": (2.0, 12.0, 0.2), "gemini-3-flash-preview": (0.5, 3.0, 0.05),
     "gemini-2.5-pro": (1.25, 10.0, 0.125), "gemini-2.5-flash": (0.3, 2.5, 0.03),
@@ -87,6 +88,15 @@ def test_row_matches_the_official_page(model, expected):
     assert model in tt.MODEL_PRICING, f"{model} absent — would bill at $1/$4"
     assert tuple(round(x, 4) for x in tt.MODEL_PRICING[model][:3]) == \
         tuple(float(x) for x in expected)
+
+
+@pytest.mark.parametrize("day,expected", [
+    ("2026-12-31", (0.75, 3.75, 0.075)),
+    ("2027-01-01", (1.5, 7.5, 0.15)),
+])
+def test_gemini_36_flash_matches_dated_official_rates(day, expected):
+    assert "gemini-3.6-flash" in tt.MODEL_PRICING
+    assert tt.price_for("gemini-3.6-flash", day)[:3] == expected
 
 
 def test_the_premium_models_are_not_billing_at_the_default():
