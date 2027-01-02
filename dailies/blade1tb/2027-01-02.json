@@ -1,0 +1,90 @@
+{
+  "counter": "d9d5e7dd5135",
+  "date": "2027-01-02",
+  "estimated": {
+    "cache_creation": 0,
+    "cache_read": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning": 0
+  },
+  "exact": {
+    "cache_creation": 796164,
+    "cache_read": 4109238,
+    "input_tokens": 40,
+    "output_tokens": 9830,
+    "reasoning": 0
+  },
+  "generated_at": "2027-01-02T02:48:54-05:00",
+  "generated_by": "claude-cli",
+  "invocations": 20,
+  "machine": "blade1tb",
+  "models": {
+    "claude-opus-5-6": {
+      "cache_creation": 184235,
+      "cache_read": 1584170,
+      "input_tokens": 20,
+      "output_tokens": 5622,
+      "reasoning": 0
+    },
+    "claude-sonnet-5-6": {
+      "cache_creation": 611929,
+      "cache_read": 2525068,
+      "input_tokens": 20,
+      "output_tokens": 4208,
+      "reasoning": 0
+    }
+  },
+  "partial": true,
+  "provider_stats": {
+    "Claude Code": {
+      "cache_hit_ratio": 0.8377,
+      "cache_write_tokens": 796164,
+      "distinct_sessions": 3,
+      "peak_context_used_percent": 0.0,
+      "plan_types": [],
+      "rate_limits": {},
+      "total_tokens": 4915272,
+      "uncached_input_tokens": 796204
+    }
+  },
+  "schema": 3,
+  "sketch": [
+    "0b6bba84486cc1d9",
+    "13850d77df67f8c8",
+    "199479d312d2d970",
+    "1abd4b0664c9b55f",
+    "3061a5cfdb7cddf6",
+    "32a2b64de6893ac6",
+    "3e3e72dd4cd4adf5",
+    "43c7fc9b442fc3f7",
+    "50bb1aefe59802b3",
+    "5760e9dfdfb386fe",
+    "5942b9b4ff39c5dc",
+    "5f19799d95253529",
+    "64929dff2c1df407",
+    "6538f83d168633ea",
+    "752da48c6936dfbc",
+    "9c42475d068209e6",
+    "af145ee107f32b03",
+    "dd280b704ad5f745",
+    "de26e62576a58a2d",
+    "f7a5ee92809a3043"
+  ],
+  "sources": {
+    "Claude Code": {
+      "cache_creation": 796164,
+      "cache_read": 4109238,
+      "input_tokens": 40,
+      "output_tokens": 9830,
+      "reasoning": 0
+    }
+  },
+  "totals": {
+    "cache_creation": 796164,
+    "cache_read": 4109238,
+    "input_tokens": 40,
+    "output_tokens": 9830,
+    "reasoning": 0
+  }
+}
