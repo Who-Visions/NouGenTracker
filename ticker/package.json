@@ -1,0 +1,14 @@
+{
+  "name": "nougen-trckr-ticker",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Always-on-top stopwatch and spend ticker for this machine's Claude Code usage.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}

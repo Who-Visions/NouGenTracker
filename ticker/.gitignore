@@ -1,0 +1,6 @@
+node_modules/
+# per machine: what you watch, which hosts you follow, and what they sent
+mirror/
+view.json
+presets.json
+feeds.json
